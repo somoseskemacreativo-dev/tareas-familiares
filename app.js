@@ -1,7 +1,7 @@
 const PEOPLE = {
-  hector: {id:"hector", name:"Héctor", initials:"H", target:40, color:"#397ed0", soft:"#eaf2fc", role:"Administrador"},
-  crismar: {id:"crismar", name:"Crismar", initials:"C", target:40, color:"#199879", soft:"#e8f6f1", role:"Administradora"},
-  victoria: {id:"victoria", name:"Victoria", initials:"V", target:20, color:"#c8872d", soft:"#fff4e4", role:"Participante"}
+  hector: {id:"hector", name:"Héctor", initials:"H", target:40, color:"#229ed0", soft:"#dff7ff", role:"Administrador"},
+  crismar: {id:"crismar", name:"Crismar", initials:"C", target:40, color:"#d84f9d", soft:"#ffe0f2", role:"Administradora"},
+  victoria: {id:"victoria", name:"Victoria", initials:"V", target:20, color:"#805bd6", soft:"#eee5ff", role:"Participante"}
 };
 const AREAS = {
   cocina:{label:"Cocina",icon:"🍽️"},
@@ -138,7 +138,17 @@ function renderHome(){
   const totals=weeklyTotals(),total=Object.values(totals).reduce((a,b)=>a+b,0);
   const greeting=activeUser==="victoria"?"¡Hola, Victoria!":`¡Hola, ${person(activeUser).name}!`;
   const btn=isAdmin()?`<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>`:"";
-  return `${heading("RESUMEN FAMILIAR",greeting,"Así va la organización de nuestro hogar.",btn)}
+  return `${heading("RESUMEN FAMILIAR",greeting,"¡Pequeñas tareas, grandes logros en equipo!",btn)}
+    <section class="home-hero">
+      <div class="hero-copy">
+        <span class="hero-tag">✦ NUESTRO EQUIPO</span>
+        <h2>¡En esta casa,<br>todos sumamos!</h2>
+        <p>Nos ayudamos, compartimos y celebramos cada logro.</p>
+        <div class="hero-chips"><span>💜 En familia</span><span>⭐ Paso a paso</span></div>
+      </div>
+      <img class="hero-illustration" src="./illustrations/family-home.svg" alt="Ilustración de una familia feliz frente a su casa">
+      <span class="hero-sparkle sparkle-one">✦</span><span class="hero-sparkle sparkle-two">✳</span>
+    </section>
     <div class="grid stats-grid">
       ${statCard("☑","Pendientes",pending.length,"En el espacio familiar")}
       ${statCard("◷","Mis tareas",mine.length,"Asignadas a ti","#c8872d","#fff4e4")}
@@ -147,11 +157,11 @@ function renderHome(){
     </div>
     <div class="grid dashboard-grid">
       <section class="card">
-        <div class="section-head"><div><h2>Lo que toca hoy</h2><p>${fmtDate(new Date().toISOString(),{weekday:"long",day:"numeric",month:"long"})}</p></div><button class="text-link" data-view="tasks">Ver todas →</button></div>
+        <div class="section-head"><div><h2>Lo que toca hoy <span class="title-sticker">☀️</span></h2><p>${fmtDate(new Date().toISOString(),{weekday:"long",day:"numeric",month:"long"})}</p></div><button class="text-link" data-view="tasks">Ver todas →</button></div>
         ${today.length?`<div class="task-list">${today.slice(0,6).map(t=>`<div class="task-row"><div class="task-symbol">${(AREAS[t.area]||AREAS.general).icon}</div><div class="task-copy"><strong>${escapeHTML(t.title)}</strong><small>${person(t.assignee).name} · ${fmtTime(t.dueAt)} · ${t.minutes} min</small></div><span class="pill ${taskStatus(t)}">${taskStatus(t)==="overdue"?"Vencida":"Pendiente"}</span>${t.assignee===activeUser?`<button class="task-mini-btn done" data-evidence="${t.id}">Hacer</button>`:""}</div>`).join("")}</div>`:`<div class="empty-state"><div class="emoji">🌿</div><strong>¡Todo tranquilo por ahora!</strong><p>No hay tareas pendientes para hoy.</p></div>`}
       </section>
-      <section class="card">
-        <div class="section-head"><div><h2>Equilibrio familiar</h2><p>Distribución de esfuerzo esta semana</p></div></div>
+      <section class="card balance-card">
+        <div class="section-head"><div><h2>Equilibrio familiar <span class="title-sticker">🌈</span></h2><p>Distribución de esfuerzo esta semana</p></div></div>
         <div class="member-list">${Object.keys(PEOPLE).map(id=>{
           const p=person(id),pct=total?Math.round(totals[id]/total*100):0;
           return `<div><div class="member-line">${memberAvatar(id)}<div><div class="member-name">${p.name}</div><div class="member-meta">${totals[id]} min · objetivo ${p.target}%</div></div><div class="member-percent">${pct}%</div></div><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100,pct)}%;background:${p.color}"></div></div></div>`;
