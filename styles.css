@@ -401,3 +401,5 @@ h2{font-size:20px;letter-spacing:-.7px}
  .task-card-bottom{flex-direction:row;align-items:center}
  .participant-list .assignee{max-width:100%;flex-wrap:wrap}
 }
+
+@media(max-width:760px){.mobile-nav:has(.admin-only:not(.hidden)){grid-template-columns:repeat(6,minmax(0,1fr))}}
