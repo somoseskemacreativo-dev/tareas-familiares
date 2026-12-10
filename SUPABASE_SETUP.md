@@ -27,7 +27,7 @@ La RPC `register_family_profile` utiliza un bloqueo transaccional para garantiza
 
 ## Edge Function: family-access
 
-Versión desplegada: 4. JWT verification de la plataforma está desactivada porque el endpoint permite registro y login públicos; las acciones administrativas validan manualmente el JWT de Supabase y verifican `is_admin=true`.
+Versión desplegada: 5. JWT verification de la plataforma está desactivada porque el endpoint permite registro y login públicos; las acciones administrativas validan manualmente el JWT de Supabase y verifican `is_admin=true`.
 
 Acciones:
 - `create_profile`: registro público con nombre, edad y PIN; crea la identidad interna y solicita/crea el perfil.
