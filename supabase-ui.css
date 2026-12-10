@@ -180,3 +180,18 @@ body[data-mood="night"] .modal .close-btn {
 body[data-mood="night"] .modal .close-btn:hover {
   background: #e9ddff;
 }
+
+
+/* NIGHT MODE — preserve dark text on light decorative surfaces */
+body[data-mood="night"] .stat-card .stat-top,
+body[data-mood="night"] .stat-card .stat-number {
+  color: #282333;
+}
+body[data-mood="night"] .stat-card .stat-foot {
+  color: #40394a;
+  font-weight: 800;
+}
+body[data-mood="night"] .hero-tag,
+body[data-mood="night"] .hero-chips span {
+  color: #282333;
+}
