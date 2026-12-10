@@ -783,7 +783,7 @@ function renderSettings() {
   return heading("PREFERENCIAS", "Ajustes", "Personaliza tu experiencia en la aplicación.") +
     '<section class="card settings-card"><h2>Aspecto de la aplicación</h2><p class="subtitle">El tema se guarda en tu perfil y se mantiene al entrar desde otro dispositivo.</p>' +
     '<div class="mood-switch"><button class="mood-option ' + (mood === "color" ? "active" : "") + '" data-mood="color">🌈 Color</button><button class="mood-option ' + (mood === "day" ? "active" : "") + '" data-mood="day">☀️ Día</button><button class="mood-option ' + (mood === "night" ? "active" : "") + '" data-mood="night">🌙 Noche</button></div>' +
-    '<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : "Participante") + ' · ' + "Acceso con código personal" + '</span></p>' +
+    '<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : (activeProfile.role === "adult" ? "Adulto" : "Participante")) + ' · ' + "Acceso con código personal" + '</span></p>' +
     '<button class="danger-btn" id="logoutBtnSettings">Cerrar sesión</button></section>';
 }
 async function setMood(mood) {
