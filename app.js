@@ -14,13 +14,13 @@ const AREAS = {
 };
 const COLORS = ["#229ed0", "#d84f9d", "#805bd6", "#249b76", "#d68a26"];
 const SOFT = ["#dff7ff", "#ffe0f2", "#eee5ff", "#ddf6eb", "#fff0c9"];
-const SAFE_PROFILE_FIELDS = "id,household_id,auth_user_id,full_name,age,role,avatar_path,is_active,workload_target";
+const SAFE_PROFILE_FIELDS = "id,household_id,auth_user_id,full_name,age,role,avatar_path,is_active,is_admin,approval_status,approved_at,approved_by,workload_target";
 
 let session = null;
 let activeProfile = null;
 let householdId = null;
 let householdName = "Nuestro hogar";
-let state = { profiles: [], tasks: [], occurrences: [], participants: [], comments: [], reactions: [], settings: { mood: "color", notifications_enabled: true } };
+let state = { profiles: [], pendingProfiles: [], tasks: [], occurrences: [], participants: [], comments: [], reactions: [], settings: { mood: "color", notifications_enabled: true } };
 let currentView = "home";
 let taskFilter = "all";
 let authTab = "login";
@@ -67,7 +67,7 @@ function memberAvatar(id, sizeClass = "") {
   return '<span class="member-avatar ' + sizeClass + '" style="background:' + profileSoft(id) + ';color:' + profileColor(id) + '">' + escapeHTML(initials(profile.full_name)) + '</span>';
 }
 function isAdmin() {
-  return !!activeProfile && activeProfile.role === "adult";
+  return !!activeProfile && activeProfile.is_admin === true;
 }
 function localDateTime(hours = 18, minutes = 0, offsetDays = 0) {
   const date = new Date();
@@ -163,158 +163,46 @@ function showAppShell() {
   $(".mobile-nav").hidden = false;
 }
 function renderAuth(message = "", messageType = "info") {
-  $("#authRoot").hidden = false;
-  $(".app-shell").hidden = true;
-  $(".mobile-nav").hidden = true;
-  const tabs = [
-    ["login", "Adultos"],
-    ["child", "Victoria"],
-    ["register", "Crear hogar"]
-  ];
+  $("#authRoot").hidden = false; $(".app-shell").hidden = true; $(".mobile-nav").hidden = true;
+  const tabs = [["login","Entrar"],["register","Crear perfil"]];
   let form = "";
-  if (authTab === "login") {
-    form = '<form id="loginForm" class="form-grid">' +
-      '<div class="field full"><label for="loginEmail">Correo electrónico</label><input id="loginEmail" name="email" type="email" autocomplete="username" placeholder="tu@correo.com" required></div>' +
-      '<div class="field full"><label for="loginPassword">Contraseña</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="8" required></div>' +
-      '<div class="field full"><button class="primary-btn" type="submit">Entrar a mi hogar →</button><button class="text-link" type="button" data-action="forgot-password">Olvidé mi contraseña</button></div></form>';
-  } else if (authTab === "child") {
-    form = '<form id="childLoginForm" class="form-grid">' +
-      '<div class="field full"><label for="childCode">Código familiar de 6 dígitos</label><input id="childCode" name="login_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required></div>' +
-      '<div class="field full"><label for="childPin">PIN personal</label><input id="childPin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="8" pattern="[0-9]{4,8}" placeholder="••••" required></div>' +
-      '<div class="field full"><button class="primary-btn" type="submit">Entrar a mis tareas →</button></div></form>';
+  if (authTab === "register") {
+    form = '<form id="profileRegisterForm" class="form-grid"><div class="field full"><label for="registerName">Nombre y apellido</label><input id="registerName" name="full_name" autocomplete="name" placeholder="Héctor" required minlength="2" maxlength="80"></div><div class="field"><label for="registerAge">Edad</label><input id="registerAge" name="age" type="number" min="1" max="120" value="18" required></div><div class="field"><label for="registerPin">Crea tu PIN personal</label><input id="registerPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="4 a 8 dígitos" required></div><div class="field full"><label for="registerHousehold">Nombre del hogar (solo para el primer perfil)</label><input id="registerHousehold" name="household_name" value="Nuestro hogar" maxlength="80"></div><div class="field full"><button class="primary-btn" type="submit">Crear mi perfil →</button></div></form>';
   } else {
-    form = '<form id="registerForm" class="form-grid">' +
-      '<div class="field full"><label for="registerName">Tu nombre</label><input id="registerName" name="full_name" autocomplete="name" placeholder="Héctor" required maxlength="80"></div>' +
-      '<div class="field full"><label for="registerHousehold">Nombre del hogar</label><input id="registerHousehold" name="household_name" value="Nuestro hogar" required maxlength="80"></div>' +
-      '<div class="field full"><label for="registerEmail">Correo electrónico</label><input id="registerEmail" name="email" type="email" autocomplete="email" placeholder="tu@correo.com" required></div>' +
-      '<div class="field full"><label for="registerPassword">Contraseña (mínimo 8 caracteres)</label><input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="8" required></div>' +
-      '<div class="field full"><button class="primary-btn" type="submit">Crear cuenta y hogar →</button></div></form>';
+    form = '<form id="profileLoginForm" class="form-grid"><div class="field full"><label for="profileCode">Código de perfil (6 dígitos)</label><input id="profileCode" name="login_code" inputmode="numeric" autocomplete="username" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required></div><div class="field full"><label for="profilePin">PIN personal</label><input id="profilePin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="8" pattern="[0-9]{4,8}" placeholder="••••" required></div><div class="field full"><button class="primary-btn" type="submit">Entrar a mi hogar →</button></div></form>';
   }
   const notice = message ? '<div class="auth-notice ' + (messageType === "error" ? "error" : "success") + '">' + escapeHTML(message) + '</div>' : "";
-  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card">' +
-    '<div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares · nuestro equipo</span></div></div>' +
-    '<div class="eyebrow">UN HOGAR, UN EQUIPO</div><h1>Organizarnos también es cosa de familia.</h1><p class="subtitle">Entra para ver tus tareas, compartir avances y celebrar lo que hacen juntos.</p>' +
-    '<div class="auth-tabs">' + tabs.map(tab => '<button type="button" data-auth-tab="' + tab[0] + '" class="' + (authTab === tab[0] ? "active" : "") + '">' + tab[1] + '</button>').join("") + '</div>' +
-    notice + form +
-    '<div class="auth-foot">🔒 Tu información y tus fotografías se guardan en un espacio privado de tu familia. Cada integrante entra con su propio acceso.</div>' +
-    '</div></div>';
+  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares · nuestro equipo</span></div></div><div class="eyebrow">UN HOGAR, UN EQUIPO</div><h1>Organizarnos también es cosa de familia.</h1><p class="subtitle">Entra con tu código personal o solicita crear un perfil familiar. No necesitas correo electrónico.</p><div class="auth-tabs">' + tabs.map(tab => '<button type="button" data-auth-tab="' + tab[0] + '" class="' + (authTab === tab[0] ? "active" : "") + '">' + tab[1] + '</button>').join("") + '</div>' + notice + form + '<div class="auth-foot">🔒 Los perfiles nuevos requieren aprobación del administrador. Tu código y PIN son personales: guárdalos y no los compartas.</div></div></div>';
 }
-function renderPasswordRecovery() {
-  $("#authRoot").hidden = false;
-  $(".app-shell").hidden = true;
-  $(".mobile-nav").hidden = true;
-  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares</span></div></div><div class="eyebrow">SEGURIDAD DE LA CUENTA</div><h1>Elige una nueva contraseña.</h1><p class="subtitle">Usa al menos 8 caracteres y evita compartirla.</p><form id="passwordRecoveryForm" class="form-grid"><div class="field full"><label>Nueva contraseña</label><input name="password" type="password" minlength="8" autocomplete="new-password" required></div><div class="field full"><button class="primary-btn" type="submit">Guardar contraseña →</button></div></form></div></div>';
+function renderRegistrationStatus(profile, isFirstProfile) {
+  $("#authRoot").hidden = false; $(".app-shell").hidden = true; $(".mobile-nav").hidden = true;
+  const title = isFirstProfile ? "¡Tu hogar ya tiene administrador!" : "Solicitud enviada";
+  const description = isFirstProfile ? "Este es el primer perfil del hogar y tiene permisos de administrador. Guarda tu código para volver a entrar desde cualquier dispositivo." : "Tu perfil quedó pendiente de aprobación. El administrador debe autorizar tu ingreso. Cuando te apruebe, podrás entrar con este código y tu PIN.";
+  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares · nuestro equipo</span></div></div><div class="eyebrow">' + (isFirstProfile ? "ADMINISTRADOR INICIAL" : "APROBACIÓN FAMILIAR") + '</div><h1>' + title + '</h1><p class="subtitle">' + description + '</p><div class="child-code">' + escapeHTML(profile.login_code) + '</div><p><strong>' + escapeHTML(profile.full_name) + '</strong> · ' + Number(profile.age) + ' años</p><button class="secondary-btn" id="copyRegistrationCode" data-code="' + escapeHTML(profile.login_code) + '">Copiar código de perfil</button><button class="primary-btn" id="backToProfileLogin" style="width:100%;margin-top:12px">Volver al acceso</button><div class="auth-foot">El PIN que elegiste no se puede recuperar ni mostrar. Si lo olvidas, solicita ayuda al administrador.</div></div></div>';
 }
-async function handlePasswordRecovery(form) {
-  const password = String(new FormData(form).get("password") || "");
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Actualizando…";
-  const result = await supabase.auth.updateUser({ password });
-  if (result.error) {
-    button.disabled = false;
-    button.textContent = "Guardar contraseña →";
-    toast(result.error.message);
-    return;
-  }
-  toast("Contraseña actualizada.");
+function showProfileCodeModal(profile) {
+  $("#modalRoot").innerHTML = '<div class="modal-backdrop"><div class="modal"><div class="eyebrow">GUARDA TU ACCESO</div><h2>Perfil creado correctamente</h2><p class="subtitle">Este es tu código personal. Lo necesitarás junto con tu PIN para entrar desde otro dispositivo.</p><div class="child-code">' + escapeHTML(profile.login_code) + '</div><button class="primary-btn" id="copyProfileCode" data-code="' + escapeHTML(profile.login_code) + '">Copiar código de perfil</button><button class="secondary-btn" id="closeProfileCode" style="margin-left:8px">Listo</button></div></div>';
+}
+async function handleProfileLogin(form) {
+  const data = new FormData(form); const button = form.querySelector('button[type="submit"]');
+  button.disabled = true; button.textContent = "Validando tu perfil…";
+  const response = await supabase.functions.invoke(FUNCTION_NAME,{body:{action:"profile_login",login_code:String(data.get("login_code")||"").trim(),pin:String(data.get("pin")||"")}});
+  if(response.error||!response.data||!response.data.token_hash){renderAuth(response.data&&response.data.error?response.data.error:"No se pudo validar el perfil. Comprueba el código y el PIN.","error");return;}
+  const verified=await supabase.auth.verifyOtp({token_hash:response.data.token_hash,type:"magiclink"});
+  if(verified.error){renderAuth("No se pudo iniciar la sesión. Inténtalo otra vez.","error");return;}
   await bootstrapApp();
 }
-function renderHouseholdSetup(message = "") {
-  const pending = JSON.parse(localStorage.getItem("tf-pending-household") || "{}");
-  const emailName = session && session.user && session.user.email ? session.user.email.split("@")[0] : "";
-  const suggestedName = pending.full_name || (session && session.user.user_metadata && session.user.user_metadata.full_name) || emailName;
-  $("#authRoot").hidden = false;
-  $(".app-shell").hidden = true;
-  $(".mobile-nav").hidden = true;
-  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card">' +
-    '<div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares · configuración inicial</span></div></div>' +
-    '<div class="eyebrow">PRIMER PASO</div><h1>Vamos a crear vuestro hogar.</h1><p class="subtitle">Esta cuenta será administradora. Después podrás invitar a Crismar y crear el acceso de Victoria.</p>' +
-    (message ? '<div class="auth-notice error">' + escapeHTML(message) + '</div>' : "") +
-    '<form id="householdSetupForm" class="form-grid">' +
-    '<div class="field full"><label>Nombre del hogar</label><input name="household_name" value="' + escapeHTML(pending.household_name || "Nuestro hogar") + '" required maxlength="80"></div>' +
-    '<div class="field full"><label>Nombre del administrador</label><input name="full_name" value="' + escapeHTML(suggestedName || "Héctor") + '" required maxlength="80"></div>' +
-    '<div class="field full"><label>Edad</label><input name="age" type="number" min="18" max="120" value="18" required></div>' +
-    '<div class="field full"><button class="primary-btn" type="submit">Crear mi espacio familiar →</button></div></form>' +
-    '<div class="auth-foot">La distribución de esfuerzo inicial queda configurada en 40% para este administrador, 40% para el segundo adulto y 20% para el perfil infantil.</div>' +
-    '</div></div>';
-}
-async function handleLogin(form) {
-  const data = new FormData(form);
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Verificando acceso…";
-  const result = await supabase.auth.signInWithPassword({
-    email: String(data.get("email") || "").trim().toLowerCase(),
-    password: String(data.get("password") || "")
-  });
-  if (result.error) {
-    renderAuth("No se pudo iniciar sesión. Verifica el correo y la contraseña.", "error");
-    return;
+async function handleProfileRegister(form) {
+  const data=new FormData(form);const button=form.querySelector('button[type="submit"]');
+  button.disabled=true;button.textContent="Creando perfil seguro…";
+  const response=await supabase.functions.invoke(FUNCTION_NAME,{body:{action:"create_profile",full_name:String(data.get("full_name")||"").trim(),age:Number(data.get("age")),pin:String(data.get("pin")||""),household_name:String(data.get("household_name")||"Nuestro hogar").trim()}});
+  if(response.error||!response.data||!response.data.profile){renderAuth(response.data&&response.data.error?response.data.error:(response.error?response.error.message:"No se pudo crear el perfil."),"error");return;}
+  const profile=response.data.profile;localStorage.setItem("tf-last-profile-code",profile.login_code);
+  if(response.data.is_first_profile&&response.data.token_hash){
+    const verified=await supabase.auth.verifyOtp({token_hash:response.data.token_hash,type:"magiclink"});
+    if(!verified.error){await bootstrapApp();showProfileCodeModal(profile);return;}
   }
-  await bootstrapApp();
-}
-async function handleChildLogin(form) {
-  const data = new FormData(form);
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Validando PIN…";
-  const response = await supabase.functions.invoke(FUNCTION_NAME, {
-    body: { action: "child_login", login_code: String(data.get("login_code") || "").trim(), pin: String(data.get("pin") || "") }
-  });
-  if (response.error || !response.data || !response.data.token_hash) {
-    renderAuth(response.data && response.data.error ? response.data.error : "No se pudo validar el acceso. Comprueba el código y el PIN.", "error");
-    return;
-  }
-  const verified = await supabase.auth.verifyOtp({ token_hash: response.data.token_hash, type: "magiclink" });
-  if (verified.error) {
-    renderAuth("El acceso infantil no pudo completarse. Solicita a un administrador que revise el perfil.", "error");
-    return;
-  }
-  await bootstrapApp();
-}
-async function handleRegister(form) {
-  const data = new FormData(form);
-  const fullName = String(data.get("full_name") || "").trim();
-  const household = String(data.get("household_name") || "Nuestro hogar").trim();
-  const email = String(data.get("email") || "").trim().toLowerCase();
-  const password = String(data.get("password") || "");
-  localStorage.setItem("tf-pending-household", JSON.stringify({ full_name: fullName, household_name: household }));
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Creando cuenta…";
-  const result = await supabase.auth.signUp({
-    email,
-    password,
-    options: { data: { full_name: fullName }, emailRedirectTo: APP_URL }
-  });
-  if (result.error) {
-    renderAuth(result.error.message || "No se pudo crear la cuenta.", "error");
-    return;
-  }
-  if (!result.data.session) {
-    authTab = "login";
-    renderAuth("Te enviamos un correo de confirmación. Confirma tu dirección y luego vuelve aquí para iniciar sesión y terminar de crear el hogar.", "success");
-    return;
-  }
-  await bootstrapApp();
-}
-async function handleHouseholdSetup(form) {
-  const data = new FormData(form);
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Creando hogar…";
-  const result = await supabase.rpc("bootstrap_household", {
-    p_household_name: String(data.get("household_name") || "").trim(),
-    p_owner_name: String(data.get("full_name") || "").trim(),
-    p_owner_age: Number(data.get("age") || 18)
-  });
-  if (result.error) {
-    renderHouseholdSetup(result.error.message || "No se pudo crear el hogar.");
-    return;
-  }
-  localStorage.removeItem("tf-pending-household");
-  await bootstrapApp();
+  renderRegistrationStatus(profile,response.data.is_first_profile===true);
 }
 async function bootstrapApp() {
   if (loading) return;
@@ -323,40 +211,21 @@ async function bootstrapApp() {
   try {
     const sessionResult = await supabase.auth.getSession();
     session = sessionResult.data.session;
-    if (!session) {
-      activeProfile = null;
-      householdId = null;
-      showSignedOut();
-      return;
-    }
-    const profileResult = await supabase.from("profiles").select(SAFE_PROFILE_FIELDS)
-      .eq("auth_user_id", session.user.id).eq("is_active", true).maybeSingle();
-    if (profileResult.error) throw profileResult.error;
-    if (!profileResult.data) {
-      renderHouseholdSetup();
-      return;
-    }
-    activeProfile = profileResult.data;
-    householdId = activeProfile.household_id;
-    const householdResult = await supabase.from("households").select("id,name").eq("id", householdId).single();
-    if (householdResult.error) throw householdResult.error;
-    householdName = householdResult.data.name || "Nuestro hogar";
-    await loadFamilyData();
-    showAppShell();
-    applyMood();
-    updateHeader();
-    setupRealtime();
-    render();
-    checkReminders();
-    if (reminderTimer) window.clearInterval(reminderTimer);
-    reminderTimer = window.setInterval(checkReminders, 60000);
-  } catch (error) {
-    console.error("Tareas Familiares:", error);
-    showLoading("No se pudo conectar con la base de datos.");
-    $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares</span></div></div><div class="auth-notice error">' + escapeHTML(error.message || "Error de conexión.") + '</div><p class="subtitle">Comprueba tu conexión e inténtalo de nuevo.</p><button class="primary-btn" id="retryConnection">Reintentar</button><button class="text-link" id="logoutFromError">Cerrar sesión</button></div></div>';
-  } finally {
-    loading = false;
-  }
+    if (!session) { activeProfile=null; householdId=null; showSignedOut(); return; }
+    const profileResult = await supabase.from("profiles").select(SAFE_PROFILE_FIELDS).eq("auth_user_id",session.user.id).eq("is_active",true).eq("approval_status","approved").maybeSingle();
+    if(profileResult.error) throw profileResult.error;
+    if(!profileResult.data){await supabase.auth.signOut();session=null;activeProfile=null;householdId=null;showSignedOut();return;}
+    activeProfile=profileResult.data;householdId=activeProfile.household_id;
+    const householdResult=await supabase.from("households").select("id,name").eq("id",householdId).single();
+    if(householdResult.error) throw householdResult.error;
+    householdName=householdResult.data.name||"Nuestro hogar";
+    await loadFamilyData();showAppShell();applyMood();updateHeader();setupRealtime();render();checkReminders();
+    if(reminderTimer)window.clearInterval(reminderTimer);
+    reminderTimer=window.setInterval(checkReminders,60000);
+  } catch(error) {
+    console.error("Tareas Familiares:",error);showLoading("No se pudo conectar con la base de datos.");
+    $("#authRoot").innerHTML='<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares</span></div></div><div class="auth-notice error">'+escapeHTML(error.message||"Error de conexión.")+'</div><p class="subtitle">Comprueba tu conexión e inténtalo de nuevo.</p><button class="primary-btn" id="retryConnection">Reintentar</button><button class="text-link" id="logoutFromError">Volver al acceso</button></div></div>';
+  } finally {loading=false;}
 }
 function showSignedOut() {
   if (realtimeChannel) {
@@ -368,37 +237,31 @@ function showSignedOut() {
     reminderTimer = null;
   }
   authTab = "login";
+  state.pendingProfiles = [];
   renderAuth();
 }
 async function loadFamilyData() {
+  const pendingQuery = isAdmin()
+    ? supabase.from("profiles").select("id,full_name,age,role,created_at,approval_status").eq("household_id",householdId).eq("approval_status","pending").order("created_at")
+    : Promise.resolve({data:[],error:null});
   const queries = await Promise.all([
-    supabase.from("profiles").select(SAFE_PROFILE_FIELDS).eq("household_id", householdId).eq("is_active", true).order("created_at"),
-    supabase.from("tasks").select("*").eq("household_id", householdId).eq("is_active", true).order("created_at", { ascending: false }),
-    supabase.from("task_occurrences").select("*").eq("household_id", householdId).order("due_at"),
-    supabase.from("task_participants").select("*").eq("household_id", householdId),
-    supabase.from("task_comments").select("*").eq("household_id", householdId).order("created_at"),
-    supabase.from("task_reactions").select("*").eq("household_id", householdId),
-    supabase.from("user_settings").select("mood,notifications_enabled").eq("profile_id", activeProfile.id).maybeSingle()
+    supabase.from("profiles").select(SAFE_PROFILE_FIELDS).eq("household_id",householdId).eq("is_active",true).eq("approval_status","approved").order("created_at"),
+    supabase.from("tasks").select("*").eq("household_id",householdId).eq("is_active",true).order("created_at",{ascending:false}),
+    supabase.from("task_occurrences").select("*").eq("household_id",householdId).order("due_at"),
+    supabase.from("task_participants").select("*").eq("household_id",householdId),
+    supabase.from("task_comments").select("*").eq("household_id",householdId).order("created_at"),
+    supabase.from("task_reactions").select("*").eq("household_id",householdId),
+    supabase.from("user_settings").select("mood,notifications_enabled").eq("profile_id",activeProfile.id).maybeSingle(),
+    pendingQuery
   ]);
-  const error = queries.find(result => result.error);
-  if (error) throw error.error;
-  state.profiles = queries[0].data || [];
-  state.tasks = queries[1].data || [];
-  state.occurrences = queries[2].data || [];
-  state.participants = queries[3].data || [];
-  state.comments = queries[4].data || [];
-  state.reactions = queries[5].data || [];
-  state.settings = queries[6].data || { mood: "color", notifications_enabled: true };
-  const evidence = state.participants.filter(participant => participant.before_path || participant.after_path);
-  await Promise.all(evidence.map(async participant => {
-    if (participant.before_path) {
-      const result = await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(participant.before_path, 3600);
-      participant.beforeUrl = result.data && result.data.signedUrl ? result.data.signedUrl : "";
-    }
-    if (participant.after_path) {
-      const result = await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(participant.after_path, 3600);
-      participant.afterUrl = result.data && result.data.signedUrl ? result.data.signedUrl : "";
-    }
+  const error=queries.find(result=>result.error);if(error)throw error.error;
+  state.profiles=queries[0].data||[];state.tasks=queries[1].data||[];state.occurrences=queries[2].data||[];
+  state.participants=queries[3].data||[];state.comments=queries[4].data||[];state.reactions=queries[5].data||[];
+  state.settings=queries[6].data||{mood:"color",notifications_enabled:true};state.pendingProfiles=queries[7].data||[];
+  const evidence=state.participants.filter(participant=>participant.before_path||participant.after_path);
+  await Promise.all(evidence.map(async participant=>{
+    if(participant.before_path){const result=await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(participant.before_path,3600);participant.beforeUrl=result.data&&result.data.signedUrl?result.data.signedUrl:"";}
+    if(participant.after_path){const result=await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(participant.after_path,3600);participant.afterUrl=result.data&&result.data.signedUrl?result.data.signedUrl:"";}
   }));
 }
 function setupRealtime() {
@@ -428,7 +291,7 @@ function updateHeader() {
   $("#userAvatar").textContent = initials(activeProfile.full_name);
   $("#userAvatar").style.background = profileSoft(activeProfile.id);
   $("#userAvatar").style.color = profileColor(activeProfile.id);
-  $("#activeUserRole").textContent = activeProfile.role === "adult" ? "Administrador" : "Participante";
+  $("#activeUserRole").textContent = isAdmin() ? "Administrador" : (activeProfile.role === "adult" ? "Adulto" : "Participante");
   $("#householdLabel").textContent = householdName.toLocaleUpperCase("es-AR");
   $$(".admin-only").forEach(element => element.classList.toggle("hidden", !isAdmin()));
 }
@@ -590,14 +453,21 @@ function renderStats() {
 }
 function renderAdmin() {
   if (!isAdmin()) return renderHome();
-  const members = state.profiles.map(profile => '<article class="card family-card"><span class="member-avatar">' + escapeHTML(initials(profile.full_name)) + '</span><h2>' + escapeHTML(profile.full_name) + '</h2><p>' + (profile.role === "adult" ? "Administrador" : "Participante · " + profile.age + " años") + '</p><span class="pill completed">' + Number(profile.workload_target || 0) + '% de objetivo</span>' + (profile.role === "child" ? '<div class="small-muted">Código de acceso: se entrega al crear el perfil.</div>' : "") + '</article>').join("");
-  return heading("PANEL DE CONTROL", "Administración", "Héctor y Crismar pueden gestionar el hogar.", '<button class="primary-btn" data-action="new-task">＋ Nueva tarea</button>') +
-    '<div class="grid admin-grid"><section class="card"><div class="section-head"><div><h2>Crear una actividad</h2><p>Define cómo se asignará y cuándo debe hacerse.</p></div><span class="pill completed">Administrador</span></div>' + taskFormHTML("adminTaskForm") + '</section>' +
-    '<section class="card"><h2>Reglas de asignación</h2><div class="member-list">' + state.profiles.map(profile => '<div class="member-line">' + memberAvatar(profile.id) + '<div><div class="member-name">' + escapeHTML(profile.full_name) + '</div><div class="member-meta">' + (profile.role === "adult" ? "Administrador" : "Participante") + '</div></div><div class="member-percent">' + Number(profile.workload_target || 0) + '%</div></div>').join("") + '</div>' +
-    '<div class="hint">Una tarea compartida es visible para todos, pero tiene un responsable asignado. Una tarea personal solo la ve su responsable y los administradores.</div><hr class="soft"><h3>Protección de Victoria</h3><p class="small-muted">Las tareas no aptas para Victoria nunca se asignan a su perfil. Si una actividad implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas, déjala marcada como Solo adultos.</p></section></div>' +
-    '<section class="card" style="margin-top:18px"><div class="section-head"><div><h2>Integrantes del hogar</h2><p>Accesos personales y responsabilidades.</p></div></div><div class="family-grid">' + members + '</div>' +
-    '<div class="grid admin-grid" style="margin-top:18px"><form id="inviteAdultForm" class="form-grid"><div class="field full"><h3>Invitar a otro adulto</h3><p class="small-muted">Se enviará un correo de invitación para que Crismar cree su contraseña.</p></div><div class="field full"><label>Nombre</label><input name="full_name" value="Crismar" maxlength="80" required></div><div class="field full"><label>Correo electrónico</label><input name="email" type="email" placeholder="crismar@correo.com" required></div><div class="field full"><label>Edad</label><input name="age" type="number" min="18" max="120" value="18" required></div><div class="field full"><button class="primary-btn" type="submit">Enviar invitación →</button></div></form>' +
-    '<form id="createChildForm" class="form-grid"><div class="field full"><h3>Crear perfil infantil</h3><p class="small-muted">El código y el PIN permiten entrar sin correo electrónico.</p></div><div class="field full"><label>Nombre</label><input name="full_name" value="Victoria" maxlength="80" required></div><div class="field"><label>Edad</label><input name="age" type="number" min="1" max="17" value="12" required></div><div class="field"><label>PIN (4 a 8 dígitos)</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" required></div><div class="field full"><button class="primary-btn" type="submit">Crear acceso de Victoria →</button></div></form></div></section>';
+  const members=state.profiles.map(profile=>{
+    const roleLabel=profile.is_admin?"Administrador":(profile.role==="adult"?"Adulto":"Participante · "+profile.age+" años");
+    return '<article class="card family-card"><span class="member-avatar">'+escapeHTML(initials(profile.full_name))+'</span><h2>'+escapeHTML(profile.full_name)+'</h2><p>'+roleLabel+'</p><span class="pill completed">'+Number(profile.workload_target||0)+'% de objetivo</span></article>';
+  }).join("");
+  const requests=state.pendingProfiles.map(profile=>{
+    const adminButton=profile.role==="adult"?'<button class="secondary-btn" data-approve-admin="'+profile.id+'">Aprobar como administrador</button>':"";
+    return '<article class="card request-card"><div class="request-card-head"><div><strong>'+escapeHTML(profile.full_name)+'</strong><p>'+(profile.role==="adult"?"Adulto":"Participante · "+profile.age+" años")+' · Solicitud del '+fmtDate(profile.created_at,{day:"numeric",month:"short",year:"numeric"})+'</p></div><span class="pill pending">Pendiente</span></div><div class="request-actions"><button class="primary-btn" data-approve-profile="'+profile.id+'">Aprobar ingreso</button>'+adminButton+'<button class="danger-btn" data-reject-profile="'+profile.id+'">Rechazar</button></div></article>';
+  }).join("");
+  return heading("PANEL DE CONTROL","Administración","Aprueba solicitudes de ingreso y gestiona las tareas del hogar.",'<button class="primary-btn" data-action="new-task">＋ Nueva tarea</button>')+
+    '<div class="grid admin-grid"><section class="card"><div class="section-head"><div><h2>Crear una actividad</h2><p>Define cómo se asignará y cuándo debe hacerse.</p></div><span class="pill completed">Administrador</span></div>'+taskFormHTML("adminTaskForm")+'</section>'+
+    '<section class="card"><h2>Reglas de asignación</h2><div class="member-list">'+state.profiles.map(profile=>'<div class="member-line">'+memberAvatar(profile.id)+'<div><div class="member-name">'+escapeHTML(profile.full_name)+'</div><div class="member-meta">'+(profile.is_admin?"Administrador":(profile.role==="adult"?"Adulto":"Participante"))+'</div></div><div class="member-percent">'+Number(profile.workload_target||0)+'%</div></div>').join("")+'</div>'+
+    '<div class="hint">Una tarea compartida es visible para todos, pero tiene un responsable asignado. Una tarea personal solo la ve su responsable y los administradores.</div><hr class="soft"><h3>Protección de Victoria</h3><p class="small-muted">Las tareas no aptas para Victoria nunca se asignan a su perfil. Si una actividad implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas, déjala marcada como Solo adultos.</p></section></div>'+
+    '<section class="card" style="margin-top:18px"><div class="section-head"><div><h2>Solicitudes de ingreso</h2><p>Los perfiles nuevos no pueden entrar hasta que los apruebes.</p></div><span class="pill '+(state.pendingProfiles.length?"submitted":"completed")+'">'+state.pendingProfiles.length+' pendientes</span></div>'+
+    (requests?'<div class="request-list">'+requests+'</div>':'<div class="empty-state"><div class="emoji">🌿</div><strong>No hay solicitudes pendientes</strong><p>Cuando alguien cree un perfil desde el enlace de la PWA, aparecerá aquí.</p></div>')+
+    '<hr class="soft"><div class="section-head"><div><h2>Integrantes del hogar</h2><p>Perfiles aprobados y sus responsabilidades.</p></div></div><div class="family-grid">'+members+'</div></section>';
 }
 function taskFormHTML(id, task = null) {
   const profileOptions = state.profiles.map(profile => '<option value="' + profile.id + '">' + escapeHTML(profile.full_name) + (profile.role === "child" ? " · " + profile.age + " años" : " · Adulto") + '</option>').join("");
@@ -911,7 +781,7 @@ function renderSettings() {
   return heading("PREFERENCIAS", "Ajustes", "Personaliza tu experiencia en la aplicación.") +
     '<section class="card settings-card"><h2>Aspecto de la aplicación</h2><p class="subtitle">El tema se guarda en tu perfil y se mantiene al entrar desde otro dispositivo.</p>' +
     '<div class="mood-switch"><button class="mood-option ' + (mood === "color" ? "active" : "") + '" data-mood="color">🌈 Color</button><button class="mood-option ' + (mood === "day" ? "active" : "") + '" data-mood="day">☀️ Día</button><button class="mood-option ' + (mood === "night" ? "active" : "") + '" data-mood="night">🌙 Noche</button></div>' +
-    '<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : "Participante") + ' · ' + escapeHTML(activeProfile.role === "child" ? "Acceso infantil" : (session.user.email || "Acceso familiar")) + '</span></p>' +
+    '<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : "Participante") + ' · ' + "Acceso con código personal" + '</span></p>' +
     '<button class="danger-btn" id="logoutBtnSettings">Cerrar sesión</button></section>';
 }
 async function setMood(mood) {
@@ -928,55 +798,14 @@ async function setMood(mood) {
   applyMood();
   render();
 }
-async function createChild(form) {
-  if (!isAdmin()) return;
-  const data = new FormData(form);
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Creando perfil seguro…";
-  const result = await supabase.functions.invoke(FUNCTION_NAME, {
-    body: {
-      action: "create_child",
-      full_name: String(data.get("full_name") || "").trim(),
-      age: Number(data.get("age")),
-      pin: String(data.get("pin") || "")
-    }
-  });
-  if (result.error || !result.data || !result.data.profile) {
-    button.disabled = false;
-    button.textContent = "Crear acceso de Victoria →";
-    toast(result.data && result.data.error ? result.data.error : (result.error ? result.error.message : "No se pudo crear el perfil."));
-    return;
+async function setProfileApproval(profileId, action, makeAdmin = false) {
+  if(!isAdmin())return;
+  const result=await supabase.functions.invoke(FUNCTION_NAME,{body:{action,profile_id:profileId,make_admin:makeAdmin}});
+  if(result.error||!result.data||(!result.data.approved&&!result.data.rejected)){
+    toast(result.data&&result.data.error?result.data.error:(result.error?result.error.message:"No se pudo actualizar la solicitud."));return;
   }
-  const profile = result.data.profile;
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop"><div class="modal"><div class="eyebrow">ACCESO CREADO</div><h2>' + escapeHTML(profile.full_name) + ' ya tiene su perfil</h2><p class="subtitle">Guarda estos datos y entrégaselos de forma privada. El código se muestra ahora porque no volverá a aparecer.</p><div class="child-code">' + escapeHTML(profile.login_code) + '</div><p><strong>PIN:</strong> el que acabas de establecer.</p><button class="primary-btn" id="copyChildCode" data-code="' + escapeHTML(profile.login_code) + '">Copiar código familiar</button><button class="secondary-btn" id="closeChildCode" style="margin-left:8px">Listo</button></div></div>';
-  await loadFamilyData();
-  render();
-}
-async function inviteAdult(form) {
-  if (!isAdmin()) return;
-  const data = new FormData(form);
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Enviando invitación…";
-  const result = await supabase.functions.invoke(FUNCTION_NAME, {
-    body: {
-      action: "invite_adult",
-      full_name: String(data.get("full_name") || "").trim(),
-      email: String(data.get("email") || "").trim().toLowerCase(),
-      age: Number(data.get("age") || 18)
-    }
-  });
-  if (result.error || !result.data || !result.data.invitation_sent) {
-    button.disabled = false;
-    button.textContent = "Enviar invitación →";
-    toast(result.data && result.data.error ? result.data.error : (result.error ? result.error.message : "No se pudo enviar la invitación."));
-    return;
-  }
-  form.reset();
-  toast("Invitación enviada. El otro adulto debe revisar su correo.");
-  await loadFamilyData();
-  render();
+  await loadFamilyData();render();
+  toast(action==="approve_profile"?(makeAdmin?"Perfil aprobado con permisos de administrador.":"Ingreso aprobado."):"Solicitud rechazada.");
 }
 async function enableNotifications() {
   if (!("Notification" in window)) {
@@ -1037,17 +866,13 @@ function bindEvents() {
       return;
     }
     const action = event.target.closest("[data-action]");
-    if (action && action.dataset.action === "new-task") {
-      openNewTaskModal();
-      return;
-    }
-    if (action && action.dataset.action === "forgot-password") {
-      const email = String($("#loginEmail")?.value || "").trim().toLowerCase();
-      if (!email) { toast("Escribe primero tu correo electrónico."); return; }
-      const reset = await supabase.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
-      toast(reset.error ? reset.error.message : "Si el correo está registrado, recibirás un enlace para restablecer la contraseña.");
-      return;
-    }
+    if (action && action.dataset.action === "new-task") { openNewTaskModal(); return; }
+    const approveProfile=event.target.closest("[data-approve-profile]");
+    if(approveProfile){await setProfileApproval(approveProfile.dataset.approveProfile,"approve_profile",false);return;}
+    const approveAdmin=event.target.closest("[data-approve-admin]");
+    if(approveAdmin){await setProfileApproval(approveAdmin.dataset.approveAdmin,"approve_profile",true);return;}
+    const rejectProfile=event.target.closest("[data-reject-profile]");
+    if(rejectProfile){if(window.confirm("¿Rechazar esta solicitud de ingreso?"))await setProfileApproval(rejectProfile.dataset.rejectProfile,"reject_profile",false);return;}
     const evidence = event.target.closest("[data-evidence]");
     if (evidence) {
       openEvidenceModal(evidence.dataset.evidence);
@@ -1097,17 +922,9 @@ function bindEvents() {
       await supabase.auth.signOut();
       return;
     }
-    if (event.target.id === "copyChildCode") {
-      await navigator.clipboard.writeText(event.target.dataset.code || "");
-      toast("Código copiado.");
-      return;
-    }
-    if (event.target.id === "closeChildCode") {
-      $("#modalRoot").innerHTML = "";
-      await loadFamilyData();
-      render();
-      return;
-    }
+    if(event.target.id==="copyProfileCode"||event.target.id==="copyRegistrationCode"){await navigator.clipboard.writeText(event.target.dataset.code||"");toast("Código de perfil copiado.");return;}
+    if(event.target.id==="closeProfileCode"){$("#modalRoot").innerHTML="";return;}
+    if(event.target.id==="backToProfileLogin"){authTab="login";renderAuth();return;}
     if (event.target.id === "retryConnection") {
       await bootstrapApp();
       return;
@@ -1129,22 +946,9 @@ function bindEvents() {
   });
   document.addEventListener("submit", async event => {
     const form = event.target;
-    if (form.id === "loginForm") {
-      event.preventDefault();
-      await handleLogin(form);
-    } else if (form.id === "childLoginForm") {
-      event.preventDefault();
-      await handleChildLogin(form);
-    } else if (form.id === "registerForm") {
-      event.preventDefault();
-      await handleRegister(form);
-    } else if (form.id === "householdSetupForm") {
-      event.preventDefault();
-      await handleHouseholdSetup(form);
-    } else if (form.id === "passwordRecoveryForm") {
-      event.preventDefault();
-      await handlePasswordRecovery(form);
-    } else if (form.id === "newTaskForm" || form.id === "adminTaskForm" || form.id === "editTaskForm") {
+    if(form.id==="profileLoginForm"){event.preventDefault();await handleProfileLogin(form);}
+    else if(form.id==="profileRegisterForm"){event.preventDefault();await handleProfileRegister(form);}
+    else if (form.id === "newTaskForm" || form.id === "adminTaskForm" || form.id === "editTaskForm") {
       event.preventDefault();
       await saveTask(form);
     } else if (form.id === "evidenceForm") {
@@ -1157,12 +961,6 @@ function bindEvents() {
     } else if (form.matches("[data-comment]")) {
       event.preventDefault();
       await postComment(form.dataset.comment, new FormData(form).get("comment"));
-    } else if (form.id === "createChildForm") {
-      event.preventDefault();
-      await createChild(form);
-    } else if (form.id === "inviteAdultForm") {
-      event.preventDefault();
-      await inviteAdult(form);
     }
   });
 }
@@ -1199,9 +997,6 @@ async function startApp() {
       activeProfile = null;
       householdId = null;
       showSignedOut();
-    } else if (event === "PASSWORD_RECOVERY") {
-      session = nextSession;
-      renderPasswordRecovery();
     } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
       session = nextSession;
       if (event === "SIGNED_IN" || event === "USER_UPDATED") window.setTimeout(() => bootstrapApp(), 0);
