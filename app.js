@@ -23,7 +23,7 @@ let householdName = "Nuestro hogar";
 let state = { profiles: [], pendingProfiles: [], tasks: [], occurrences: [], participants: [], comments: [], reactions: [], settings: { mood: "color", notifications_enabled: true } };
 let currentView = "home";
 let taskFilter = "all";
-let authTab = "login";
+let authTab = localStorage.getItem("tf-last-profile-code") ? "login" : "register";
 let realtimeChannel = null;
 let refreshTimer = null;
 let deferredInstallPrompt = null;
@@ -169,7 +169,7 @@ function renderAuth(message = "", messageType = "info") {
   if (authTab === "register") {
     form = '<form id="profileRegisterForm" class="form-grid"><div class="field full"><label for="registerName">Nombre y apellido</label><input id="registerName" name="full_name" autocomplete="name" placeholder="Héctor" required minlength="2" maxlength="80"></div><div class="field"><label for="registerAge">Edad</label><input id="registerAge" name="age" type="number" min="1" max="120" value="18" required></div><div class="field"><label for="registerPin">Crea tu PIN personal</label><input id="registerPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="4 a 8 dígitos" required></div><div class="field full"><label for="registerHousehold">Nombre del hogar (solo para el primer perfil)</label><input id="registerHousehold" name="household_name" value="Nuestro hogar" maxlength="80"></div><div class="field full"><button class="primary-btn" type="submit">Crear mi perfil →</button></div></form>';
   } else {
-    form = '<form id="profileLoginForm" class="form-grid"><div class="field full"><label for="profileCode">Código de perfil (6 dígitos)</label><input id="profileCode" name="login_code" inputmode="numeric" autocomplete="username" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required></div><div class="field full"><label for="profilePin">PIN personal</label><input id="profilePin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="8" pattern="[0-9]{4,8}" placeholder="••••" required></div><div class="field full"><button class="primary-btn" type="submit">Entrar a mi hogar →</button></div></form>';
+    form = '<form id="profileLoginForm" class="form-grid"><div class="field full"><label for="profileCode">Código de perfil (6 dígitos)</label><input id="profileCode" name="login_code" inputmode="numeric" autocomplete="username" maxlength="6" pattern="[0-9]{6}" placeholder="000000" value="' + escapeHTML(localStorage.getItem("tf-last-profile-code") || "") + '" required></div><div class="field full"><label for="profilePin">PIN personal</label><input id="profilePin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="8" pattern="[0-9]{4,8}" placeholder="••••" required></div><div class="field full"><button class="primary-btn" type="submit">Entrar a mi hogar →</button></div></form>';
   }
   const notice = message ? '<div class="auth-notice ' + (messageType === "error" ? "error" : "success") + '">' + escapeHTML(message) + '</div>' : "";
   $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares · nuestro equipo</span></div></div><div class="eyebrow">UN HOGAR, UN EQUIPO</div><h1>Organizarnos también es cosa de familia.</h1><p class="subtitle">Entra con tu código personal o solicita crear un perfil familiar. No necesitas correo electrónico.</p><div class="auth-tabs">' + tabs.map(tab => '<button type="button" data-auth-tab="' + tab[0] + '" class="' + (authTab === tab[0] ? "active" : "") + '">' + tab[1] + '</button>').join("") + '</div>' + notice + form + '<div class="auth-foot">🔒 Los perfiles nuevos requieren aprobación del administrador. Tu código y PIN son personales: guárdalos y no los compartas.</div></div></div>';
@@ -236,7 +236,7 @@ function showSignedOut() {
     window.clearInterval(reminderTimer);
     reminderTimer = null;
   }
-  authTab = "login";
+  authTab = localStorage.getItem("tf-last-profile-code") ? "login" : "register";
   state.pendingProfiles = [];
   renderAuth();
 }
