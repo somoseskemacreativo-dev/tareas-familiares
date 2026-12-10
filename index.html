@@ -3,59 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#172b3b">
+  <meta name="theme-color" content="#a78bfa">
   <meta name="description" content="Organiza las tareas del hogar en familia.">
   <title>Tareas Familiares</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icons/icon-192.png">
-  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="icon" href="./icon-512.png">
+  <link rel="apple-touch-icon" href="./icon-512.png">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./supabase-ui.css">
 </head>
 <body>
-  <div class="app-shell">
+  <div id="authRoot"></div>
+  <div class="app-shell" hidden>
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">⌂</div>
+        <img class="brand-logo" src="./icon-512.png" alt="">
         <div><strong>Tareas</strong><span>Familiares</span></div>
       </div>
-      <div class="household-label">NUESTRO HOGAR</div>
+      <div class="household-label" id="householdLabel">NUESTRO HOGAR</div>
       <nav class="side-nav" aria-label="Navegación principal">
         <button class="nav-item active" data-view="home"><span>⌂</span> Inicio</button>
         <button class="nav-item" data-view="tasks"><span>☑</span> Mis tareas</button>
         <button class="nav-item" data-view="wall"><span>▧</span> Muro familiar</button>
         <button class="nav-item" data-view="calendar"><span>▦</span> Calendario</button>
         <button class="nav-item" data-view="stats"><span>◔</span> Estadísticas</button>
-        <button class="nav-item admin-only" data-view="admin"><span>⚙</span> Administración</button>
+        <button class="nav-item admin-only hidden" data-view="admin"><span>⚙</span> Administración</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-note"><span>🔒</span><div><strong>Espacio familiar</strong><small>Solo para integrantes</small></div></div>
-        <small class="version">Prototipo local · v0.2</small>
+        <small class="version">Conectado · Supabase</small>
       </div>
     </aside>
 
     <main class="main-area">
       <header class="topbar">
-        <div class="mobile-brand"><span class="brand-mark small">⌂</span><strong>Tareas Familiares</strong></div>
+        <div class="mobile-brand"><img class="brand-logo small" src="./icon-512.png" alt=""><strong>Tareas Familiares</strong></div>
         <div class="topbar-spacer"></div>
+        <button id="settingsBtn" class="icon-button" title="Ajustes" aria-label="Ajustes">⚙</button>
         <button id="notificationBtn" class="icon-button" title="Activar notificaciones" aria-label="Activar notificaciones">♢</button>
         <button id="installBtn" class="install-button hidden">Instalar app</button>
-        <label class="user-switcher">
+        <div class="user-switcher" aria-label="Sesión actual">
           <span class="user-avatar" id="userAvatar">H</span>
-          <span class="user-switcher-copy"><small>Estás usando</small><strong id="activeUserName">Héctor</strong></span>
-          <select id="activeUserSelect" aria-label="Cambiar usuario de demostración">
-            <option value="hector">Héctor</option>
-            <option value="crismar">Crismar</option>
-            <option value="victoria">Victoria</option>
-          </select>
-          <span class="chevron">⌄</span>
-        </label>
+          <span class="user-switcher-copy"><small id="activeUserRole">Integrante</small><strong id="activeUserName">Familia</strong></span>
+        </div>
+        <button id="logoutBtn" class="icon-button logout-button" title="Cerrar sesión" aria-label="Cerrar sesión">↪</button>
       </header>
-
       <section id="viewRoot" class="view-root" aria-live="polite"></section>
     </main>
   </div>
 
-  <nav class="mobile-nav" aria-label="Navegación móvil">
+  <nav class="mobile-nav" aria-label="Navegación móvil" hidden>
     <button class="active" data-view="home"><span>⌂</span><small>Inicio</small></button>
     <button data-view="tasks"><span>☑</span><small>Tareas</small></button>
     <button data-view="wall"><span>▧</span><small>Muro</small></button>
@@ -65,6 +62,6 @@
 
   <div id="modalRoot"></div>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
-  <script src="./app.js"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>
