@@ -357,10 +357,12 @@ function taskCard(item) {
   } else if (mine && mine.status === "approved") {
     actions += '<span class="pill completed">Aprobada</span>';
   }
-  if (isAdmin()) {
+  if (activeProfile.role === "adult") {
     item.participants.filter(canReview).forEach(participant => {
       actions += '<button class="task-mini-btn" data-review="' + participant.id + '">Revisar a ' + escapeHTML(profileById(participant.profile_id)?.full_name || "integrante") + '</button>';
     });
+  }
+  if (isAdmin()) {
     actions += '<button class="task-mini-btn" data-edit-task="' + item.id + '" data-occurrence="' + item.occurrenceId + '">Editar</button>';
     actions += '<button class="task-mini-btn" data-delete-task="' + item.id + '">Archivar</button>';
   }
