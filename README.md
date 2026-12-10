@@ -1,87 +1,87 @@
-# Tareas Familiares — PWA prototipo v0.1
+# Tareas Familiares — PWA conectada a Supabase
 
-Prototipo instalable para validar el flujo de tareas familiares entre Héctor, Crismar y Victoria.
+Aplicación familiar para organizar tareas domésticas entre adultos y una participante infantil, con acceso individual, evidencia fotográfica y sincronización entre dispositivos.
 
-## Incluye en esta primera versión
+## Estado actual
 
-- Panel de inicio y navegación responsive.
-- Selector de usuario para probar los tres perfiles.
-- Roles demostrativos: Héctor y Crismar administran; Victoria participa.
-- Creación de tareas compartidas o personales.
-- Asignación aleatoria ponderada por minutos estimados.
-- Asignación exclusiva a un integrante.
-- Regla de seguridad: Victoria solo puede recibir tareas marcadas como aptas para 12 años.
-- Evidencia obligatoria con foto del antes y del después.
-- Muro familiar con comentarios y reacciones.
-- Calendario y estadísticas semanales.
-- Recordatorios locales cuando la app está abierta y el navegador permite notificaciones.
-- Instalación PWA y caché básica para uso sin conexión.
-- Esquema SQL inicial para futura integración con Supabase.
+- Frontend estático HTML, CSS y JavaScript ES Modules; no requiere proceso de compilación.
+- Autenticación real de adultos con correo y contraseña.
+- Acceso infantil mediante código familiar de seis dígitos y PIN.
+- Perfiles, tareas, asignaciones, comentarios y reacciones almacenados en Supabase.
+- Sincronización entre dispositivos mediante Supabase Realtime.
+- Evidencia de antes y después en Storage privado.
+- Revisión obligatoria por otro adulto antes de publicar una tarea en el muro.
+- Asignación automática ponderada por objetivos de esfuerzo.
+- Tareas recurrentes: la siguiente ocurrencia se crea al aprobar la anterior.
+- Temas Color, Día y Noche guardados por perfil.
+- PWA instalable; recordatorios locales cuando el navegador mantiene activa la aplicación.
 
-## Importante: alcance del prototipo
+## Proyecto backend
 
-Esta versión funciona en **modo local de demostración**:
-- Los datos se guardan en el almacenamiento del navegador del dispositivo.
-- El selector de Héctor, Crismar y Victoria sirve para probar la experiencia; no es autenticación real.
-- Los datos no se sincronizan entre teléfonos.
-- Las fotografías se guardan localmente en el navegador.
-- Los recordatorios funcionan mientras la aplicación o el navegador mantienen activa la página. No son notificaciones push remotas.
-- No debe usarse todavía para almacenar fotografías privadas o datos sensibles de la familia.
+- Proyecto Supabase: `tareas-familiares`
+- Project ref: `dwgppbquidjbrcllwitw`
+- Región: `sa-east-1`
+- Edge Function: `family-access`
+- Buckets privados: `family-evidence` y `family-avatars`
 
-Para que sea la aplicación familiar real, el siguiente paso es conectar Supabase Auth, Database, Storage y Realtime; después configurar notificaciones push mediante un servicio seguro en servidor.
+La clave publishable está en `supabase-client.js`, como corresponde a una aplicación de navegador. **Nunca se debe colocar la clave `service_role` en el frontend.** Las operaciones privilegiadas de perfiles infantiles e invitaciones se ejecutan en la Edge Function.
 
-## Ejecutar en tu computadora
+## Configuración necesaria en Supabase
 
-Necesitas Python 3 o Node.js.
+Antes de usar registro, confirmación de correo, recuperación de contraseña o invitaciones, configura las URL de Auth:
 
-### Con Python
-Desde esta carpeta ejecuta:
+1. Abre el proyecto en Supabase.
+2. Ve a **Authentication → URL Configuration**.
+3. Establece **Site URL** en:
 
-```bash
-python -m http.server 4173
-```
+   `https://somoseskemacreativo-dev.github.io/tareas-familiares/`
 
-Abre:
+4. Agrega esa misma URL a **Redirect URLs**.
+5. Guarda los cambios.
 
-```text
-http://localhost:4173
-```
+La URL de producción debe estar permitida para que los enlaces de confirmación, invitación y recuperación regresen a GitHub Pages.
 
-### Con Node
-```bash
-npx serve .
-```
+## Primer inicio de la familia
 
-Abre la URL que muestre la terminal.
+1. Abre la PWA y selecciona **Crear hogar**.
+2. Registra el correo y la contraseña del primer adulto administrador (Héctor).
+3. Si Supabase solicita confirmar el correo, abre el enlace recibido y vuelve a la PWA.
+4. Completa el nombre del hogar y el perfil administrador.
+5. Desde **Administración**, invita a Crismar con su correo personal.
+6. En esa misma sección crea el perfil de Victoria, de 12 años, y define su PIN.
+7. Guarda el código familiar de seis dígitos que aparece una sola vez. Victoria inicia sesión con ese código y su PIN.
 
-Para probar instalación PWA, usa `localhost` o despliega en un dominio HTTPS. En iPhone, abre el sitio en Safari y usa **Compartir → Añadir a pantalla de inicio**.
+## Distribución de esfuerzo
 
-## Desplegar una demo
+- Héctor: 40%.
+- Crismar: 40%.
+- Victoria: 20%.
 
-Puedes subir esta carpeta a un hosting estático con HTTPS, por ejemplo Netlify, Vercel o GitHub Pages. No requiere compilación.
+La asignación automática considera los minutos estimados, los objetivos de cada perfil y las tareas aptas para Victoria. Las tareas no aptas para menores excluyen su perfil.
 
-## Conectar el backend real
+## Evidencias y aprobación
 
-1. Crear un proyecto Supabase.
-2. Ejecutar `supabase/schema.sql` desde el SQL Editor.
-3. Crear las cuentas de Héctor y Crismar como administradores y la cuenta supervisada de Victoria como participante.
-4. Crear un hogar y asociar los tres usuarios en `household_members`.
-5. Crear el bucket privado `family-evidence`.
-6. Conectar el frontend a Supabase usando URL y clave pública `anon`/publishable.
-7. Implementar sincronización en tiempo real y políticas adicionales para Storage.
-8. Implementar una función RPC transaccional para completar tareas con las dos evidencias.
-9. Configurar Web Push con VAPID y un proceso servidor/Edge Function. No colocar claves privadas en el navegador.
+- El responsable sube foto del antes y foto del después.
+- La evidencia queda en el bucket privado `family-evidence`.
+- La tarea pasa a revisión.
+- Un adulto distinto del responsable debe aprobarla o solicitar correcciones con un comentario.
+- Solo las tareas aprobadas aparecen en el muro familiar.
+- Los comentarios y reacciones se sincronizan entre integrantes.
 
-**Nunca uses la clave `service_role` en el frontend.**
+## Archivos principales
 
-## Reglas de producto acordadas
+- `index.html`: estructura de la PWA.
+- `styles.css`: identidad visual flat draw / neo-brutalista.
+- `supabase-ui.css`: pantallas de acceso y componentes conectados.
+- `supabase-client.js`: URL y clave publishable de Supabase.
+- `app.js`: autenticación, carga de datos, vistas y operaciones.
+- `sw.js`: caché del shell y notificaciones locales.
+- `manifest.webmanifest`: configuración instalable.
 
-- Héctor: administrador y participante; objetivo de carga 40%.
-- Crismar: administradora y participante; objetivo de carga 40%.
-- Victoria: participante de 12 años; objetivo de carga 20%.
-- Tarea compartida: visible para todos, asignada a una sola persona.
-- Tarea personal: visible para el responsable y administradores.
-- Asignación predeterminada: aleatoria ponderada por carga estimada.
-- Asignación exclusiva: el administrador selecciona responsable.
-- Victoria queda excluida de tareas no aptas para su edad.
-- Completar requiere foto del antes y del después.
+## Límites actuales
+
+- Los recordatorios son locales y dependen de que el navegador ejecute la PWA. No hay Web Push remoto cuando la aplicación está cerrada.
+- Las acciones de datos y las fotografías requieren conexión a internet.
+- La entrega de correos depende del proveedor de correo configurado en Supabase y de sus límites.
+- Las cuentas de adulto requieren una dirección de correo válida. Victoria no necesita correo propio: utiliza el código y el PIN.
+
