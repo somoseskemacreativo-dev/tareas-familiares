@@ -1,87 +1,86 @@
-# Tareas Familiares — PWA conectada a Supabase
+# Tareas Familiares — PWA con perfiles y aprobación
 
-Aplicación familiar para organizar tareas domésticas entre adultos y una participante infantil, con acceso individual, evidencia fotográfica y sincronización entre dispositivos.
+Aplicación familiar para organizar las tareas del hogar entre adultos y menores, con perfiles individuales, aprobación de nuevos integrantes, evidencia fotográfica y sincronización entre dispositivos.
 
-## Estado actual
+## Acceso sin correo ni contraseña
 
-- Frontend estático HTML, CSS y JavaScript ES Modules; no requiere proceso de compilación.
-- Autenticación real de adultos con correo y contraseña.
-- Acceso infantil mediante código familiar de seis dígitos y PIN.
-- Perfiles, tareas, asignaciones, comentarios y reacciones almacenados en Supabase.
-- Sincronización entre dispositivos mediante Supabase Realtime.
-- Evidencia de antes y después en Storage privado.
-- Revisión obligatoria por otro adulto antes de publicar una tarea en el muro.
-- Asignación automática ponderada por objetivos de esfuerzo.
-- Tareas recurrentes: la siguiente ocurrencia se crea al aprobar la anterior.
-- Temas Color, Día y Noche guardados por perfil.
-- PWA instalable; recordatorios locales cuando el navegador mantiene activa la aplicación.
+La PWA ya no solicita correo electrónico ni contraseña.
 
-## Proyecto backend
+1. Cualquier persona que tenga el enlace puede seleccionar **Crear perfil**.
+2. Registra nombre, edad y un PIN personal de 4 a 8 dígitos.
+3. El primer perfil creado, siempre que sea adulto, crea el hogar y se convierte automáticamente en administrador.
+4. Los perfiles siguientes quedan en estado **Pendiente** y no pueden entrar todavía.
+5. El administrador aprueba o rechaza cada solicitud desde **Administración → Solicitudes de ingreso**.
+6. Al aprobar un adulto, el administrador puede concederle también permisos de administración.
+7. Una vez aprobado, cada integrante entra con su código personal de seis dígitos y su PIN.
 
-- Proyecto Supabase: `tareas-familiares`
-- Project ref: `dwgppbquidjbrcllwitw`
-- Región: `sa-east-1`
-- Edge Function: `family-access`
-- Buckets privados: `family-evidence` y `family-avatars`
+El código de perfil se muestra al terminar el registro. Debe guardarse: junto con el PIN, permite iniciar sesión desde otro dispositivo. El PIN nunca se muestra ni se almacena en texto plano.
 
-La clave publishable está en `supabase-client.js`, como corresponde a una aplicación de navegador. **Nunca se debe colocar la clave `service_role` en el frontend.** Las operaciones privilegiadas de perfiles infantiles e invitaciones se ejecutan en la Edge Function.
+**Importante:** el primer registro obtiene la administración inicial. El administrador debe crear su perfil antes de compartir el enlace público de la PWA.
 
-## Configuración necesaria en Supabase
+## Roles y distribución
 
-Antes de usar registro, confirmación de correo, recuperación de contraseña o invitaciones, configura las URL de Auth:
+- Administrador inicial: primer perfil adulto.
+- Adultos: 40% de objetivo de esfuerzo por defecto.
+- Menores: 20% de objetivo por defecto.
+- Los adultos pueden revisar evidencias y aprobar tareas.
+- Solo los perfiles con permiso de administrador pueden crear, editar o archivar tareas, y aprobar nuevas solicitudes.
+- Un administrador puede promover a otro adulto a administrador al aprobar su perfil.
 
-1. Abre el proyecto en Supabase.
-2. Ve a **Authentication → URL Configuration**.
-3. Establece **Site URL** en:
+## Funcionalidades
 
-   `https://somoseskemacreativo-dev.github.io/tareas-familiares/`
+- Perfiles con código individual + PIN.
+- Solicitudes de ingreso con aprobación/rechazo del administrador.
+- Asignación automática ponderada por objetivos 40/40/20.
+- Tareas personales o compartidas, con responsable asignado.
+- Restricción de tareas no aptas para menores.
+- Evidencia fotográfica privada de antes y después.
+- Revisión por otro adulto, con comentario obligatorio.
+- Muro familiar, comentarios y reacciones.
+- Tareas recurrentes.
+- Calendario, estadísticas y sincronización con Supabase Realtime.
+- Temas Color, Día y Noche.
+- PWA instalable.
 
-4. Agrega esa misma URL a **Redirect URLs**.
-5. Guarda los cambios.
+## Backend
 
-La URL de producción debe estar permitida para que los enlaces de confirmación, invitación y recuperación regresen a GitHub Pages.
+- Supabase Project ref: `dwgppbquidjbrcllwitw`
+- Edge Function: `family-access` (versión 4)
+- Bucket privado: `family-evidence`
+- Bucket privado: `family-avatars`
 
-## Primer inicio de la familia
+La clave publishable está en `supabase-client.js`. La clave `service_role` permanece exclusivamente en el entorno seguro de Supabase Edge Functions.
 
-1. Abre la PWA y selecciona **Crear hogar**.
-2. Registra el correo y la contraseña del primer adulto administrador (Héctor).
-3. Si Supabase solicita confirmar el correo, abre el enlace recibido y vuelve a la PWA.
-4. Completa el nombre del hogar y el perfil administrador.
-5. Desde **Administración**, invita a Crismar con su correo personal.
-6. En esa misma sección crea el perfil de Victoria, de 12 años, y define su PIN.
-7. Guarda el código familiar de seis dígitos que aparece una sola vez. Victoria inicia sesión con ese código y su PIN.
+Las cuentas técnicas de Auth utilizan correos internos no entregables y contraseñas aleatorias generadas en el servidor. Los integrantes nunca necesitan conocer ni utilizar esos datos: el acceso visible es exclusivamente código de perfil + PIN.
 
-## Distribución de esfuerzo
+## Puesta en marcha
 
-- Héctor: 40%.
-- Crismar: 40%.
-- Victoria: 20%.
+1. Abre la PWA.
+2. Selecciona **Crear perfil**.
+3. Crea el primer perfil adulto. Ese perfil será el administrador inicial.
+4. Guarda el código personal que aparece al finalizar.
+5. Comparte el enlace de la PWA con Crismar y Victoria.
+6. Cada uno crea su perfil desde su dispositivo.
+7. Desde Administración, aprueba sus solicitudes. Para Crismar, utiliza **Aprobar como administrador** si debe gestionar el hogar junto contigo.
+8. Victoria podrá entrar con su código y PIN después de la aprobación.
 
-La asignación automática considera los minutos estimados, los objetivos de cada perfil y las tareas aptas para Victoria. Las tareas no aptas para menores excluyen su perfil.
+## Seguridad y límites
 
-## Evidencias y aprobación
-
-- El responsable sube foto del antes y foto del después.
-- La evidencia queda en el bucket privado `family-evidence`.
-- La tarea pasa a revisión.
-- Un adulto distinto del responsable debe aprobarla o solicitar correcciones con un comentario.
-- Solo las tareas aprobadas aparecen en el muro familiar.
-- Los comentarios y reacciones se sincronizan entre integrantes.
+- Los PIN se almacenan como hashes PBKDF2-SHA256 con salt aleatorio.
+- El inicio de sesión aplica límite de intentos por perfil.
+- El registro público aplica límite por IP.
+- Las solicitudes pendientes no tienen acceso a las tablas familiares.
+- Los buckets de evidencia son privados y las imágenes se consultan mediante URLs firmadas.
+- No hay correos ni contraseñas visibles para los integrantes.
+- El primer perfil debe ser adulto y será administrador. No compartas el enlace antes de crear ese primer perfil.
+- Los recordatorios son locales y dependen de que el navegador mantenga activa la PWA. Las notificaciones push remotas con la app cerrada no están implementadas.
 
 ## Archivos principales
 
 - `index.html`: estructura de la PWA.
-- `styles.css`: identidad visual flat draw / neo-brutalista.
-- `supabase-ui.css`: pantallas de acceso y componentes conectados.
-- `supabase-client.js`: URL y clave publishable de Supabase.
-- `app.js`: autenticación, carga de datos, vistas y operaciones.
+- `styles.css`: identidad visual.
+- `supabase-ui.css`: acceso y componentes de aprobación.
+- `supabase-client.js`: URL y clave publishable.
+- `app.js`: perfiles, acceso, vistas y operaciones.
 - `sw.js`: caché del shell y notificaciones locales.
 - `manifest.webmanifest`: configuración instalable.
-
-## Límites actuales
-
-- Los recordatorios son locales y dependen de que el navegador ejecute la PWA. No hay Web Push remoto cuando la aplicación está cerrada.
-- Las acciones de datos y las fotografías requieren conexión a internet.
-- La entrega de correos depende del proveedor de correo configurado en Supabase y de sus límites.
-- Las cuentas de adulto requieren una dirección de correo válida. Victoria no necesita correo propio: utiliza el código y el PIN.
-
