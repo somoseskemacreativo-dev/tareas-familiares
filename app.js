@@ -149,7 +149,7 @@ function taskTitle(item) {
   return escapeHTML(item.title || "Tarea familiar");
 }
 function canReview(participant) {
-  return isAdmin() && participant.status === "submitted" && participant.profile_id !== activeProfile.id;
+  return !!activeProfile && activeProfile.role === "adult" && participant.status === "submitted" && participant.profile_id !== activeProfile.id;
 }
 function showLoading(message = "Conectando con el espacio familiar…") {
   $("#authRoot").hidden = false;
@@ -698,7 +698,7 @@ async function completeTask(form) {
   }
 }
 function openReviewModal(participantId) {
-  if (!isAdmin()) return;
+  if (!activeProfile || activeProfile.role !== "adult") return;
   const participant = state.participants.find(item => item.id === participantId);
   if (!participant || !canReview(participant)) return;
   const occurrence = state.occurrences.find(item => item.id === participant.occurrence_id);
