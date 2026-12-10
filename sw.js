@@ -1,4 +1,4 @@
-const CACHE_NAME = "tareas-familiares-passwordless-v08";
+const CACHE_NAME = "tareas-familiares-passwordless-v09";
 const CORE = [
   "./",
   "./index.html",
