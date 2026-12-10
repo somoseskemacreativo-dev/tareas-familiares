@@ -89,3 +89,94 @@ body[data-mood="night"] .auth-card{background:#292631;color:#f7f4fc;border-color
  .request-actions button{width:100%}
  .request-card-head{align-items:flex-start}
 }
+
+
+/* NIGHT MODE — contrast and form accessibility */
+body[data-mood="night"] .nav-item:not(.active) {
+  color: #ded7ea;
+}
+body[data-mood="night"] .nav-item:not(.active):hover {
+  background: #3a3447;
+  color: #ffffff;
+  border-color: #8f7ad8;
+}
+body[data-mood="night"] .mobile-nav button {
+  color: #cfc6dc;
+}
+body[data-mood="night"] .mobile-nav button.active {
+  color: #d6f78d;
+}
+body[data-mood="night"] .dashboard-grid > .card:first-child {
+  background: #292631;
+  color: #f7f4fc;
+  border-color: #51495f;
+}
+body[data-mood="night"] .section-head p,
+body[data-mood="night"] .task-copy small,
+body[data-mood="night"] .stat-foot,
+body[data-mood="night"] .distribution-head small {
+  color: #c3bbce;
+}
+body[data-mood="night"] .text-link {
+  color: #c7b6ff;
+}
+body[data-mood="night"] .task-row,
+body[data-mood="night"] .participant-row,
+body[data-mood="night"] .profile-option {
+  border-color: #5b526a;
+}
+body[data-mood="night"] .field label {
+  color: #e8e1f0;
+  font-size: 12px;
+}
+body[data-mood="night"] .checkline {
+  color: #ded7e8;
+  font-size: 12px;
+}
+body[data-mood="night"] .field input,
+body[data-mood="night"] .field select,
+body[data-mood="night"] .field textarea {
+  background: #201e27;
+  color: #ffffff;
+  border-color: #81768f;
+  font-size: 14px;
+}
+body[data-mood="night"] .field input::placeholder,
+body[data-mood="night"] .field textarea::placeholder {
+  color: #b3a9c0;
+  opacity: 1;
+}
+body[data-mood="night"] .field select option {
+  background: #292631;
+  color: #f7f4fc;
+}
+body[data-mood="night"] .field input:focus,
+body[data-mood="night"] .field select:focus,
+body[data-mood="night"] .field textarea:focus {
+  border-color: #b7a2ff;
+  box-shadow: 0 0 0 3px rgba(183, 162, 255, .22);
+}
+body[data-mood="night"] .modal {
+  background: #292631;
+  color: #f7f4fc;
+  border-color: #645a75;
+  box-shadow: 7px 7px 0 #8b73df;
+}
+body[data-mood="night"] .modal .eyebrow {
+  color: #bba7ff;
+}
+body[data-mood="night"] .modal .subtitle,
+body[data-mood="night"] .modal .small-muted {
+  color: #d0c8dc;
+}
+body[data-mood="night"] .modal .close-btn {
+  background: #f8f5ff;
+  color: #211d29;
+  border-color: #1d1b22;
+  cursor: pointer;
+  min-width: 40px;
+  min-height: 40px;
+}
+body[data-mood="night"] .modal .close-btn:hover {
+  background: #e9ddff;
+}
