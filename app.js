@@ -183,11 +183,22 @@ function renderRegistrationStatus(profile, isFirstProfile) {
 function showProfileCodeModal(profile) {
   $("#modalRoot").innerHTML = '<div class="modal-backdrop"><div class="modal"><div class="eyebrow">GUARDA TU ACCESO</div><h2>Perfil creado correctamente</h2><p class="subtitle">Este es tu código personal. Lo necesitarás junto con tu PIN para entrar desde otro dispositivo.</p><div class="child-code">' + escapeHTML(profile.login_code) + '</div><button class="primary-btn" id="copyProfileCode" data-code="' + escapeHTML(profile.login_code) + '">Copiar código de perfil</button><button class="secondary-btn" id="closeProfileCode" style="margin-left:8px">Listo</button></div></div>';
 }
+async function getFunctionErrorMessage(result, fallback) {
+  if (result && result.data && result.data.error) return result.data.error;
+  const context = result && result.error && result.error.context;
+  if (context && typeof context.clone === "function") {
+    try {
+      const body = await context.clone().json();
+      if (body && body.error) return body.error;
+    } catch (_) {}
+  }
+  return result && result.error && result.error.message ? result.error.message : fallback;
+}
 async function handleProfileLogin(form) {
   const data = new FormData(form); const button = form.querySelector('button[type="submit"]');
   button.disabled = true; button.textContent = "Validando tu perfil…";
   const response = await supabase.functions.invoke(FUNCTION_NAME,{body:{action:"profile_login",login_code:String(data.get("login_code")||"").trim(),pin:String(data.get("pin")||"")}});
-  if(response.error||!response.data||!response.data.token_hash){renderAuth(response.data&&response.data.error?response.data.error:"No se pudo validar el perfil. Comprueba el código y el PIN.","error");return;}
+  if(response.error||!response.data||!response.data.token_hash){renderAuth(await getFunctionErrorMessage(response,"No se pudo validar el perfil. Comprueba el código y el PIN."),"error");return;}
   localStorage.setItem("tf-last-profile-code",String(data.get("login_code")||"").trim());
   const verified=await supabase.auth.verifyOtp({token_hash:response.data.token_hash,type:"magiclink"});
   if(verified.error){renderAuth("No se pudo iniciar la sesión. Inténtalo otra vez.","error");return;}
@@ -197,7 +208,7 @@ async function handleProfileRegister(form) {
   const data=new FormData(form);const button=form.querySelector('button[type="submit"]');
   button.disabled=true;button.textContent="Creando perfil seguro…";
   const response=await supabase.functions.invoke(FUNCTION_NAME,{body:{action:"create_profile",full_name:String(data.get("full_name")||"").trim(),age:Number(data.get("age")),pin:String(data.get("pin")||""),household_name:String(data.get("household_name")||"Nuestro hogar").trim()}});
-  if(response.error||!response.data||!response.data.profile){renderAuth(response.data&&response.data.error?response.data.error:(response.error?response.error.message:"No se pudo crear el perfil."),"error");return;}
+  if(response.error||!response.data||!response.data.profile){renderAuth(await getFunctionErrorMessage(response,"No se pudo crear el perfil."),"error");return;}
   const profile=response.data.profile;localStorage.setItem("tf-last-profile-code",profile.login_code);
   if(response.data.is_first_profile&&response.data.token_hash){
     const verified=await supabase.auth.verifyOtp({token_hash:response.data.token_hash,type:"magiclink"});
@@ -805,7 +816,7 @@ async function setProfileApproval(profileId, action, makeAdmin = false) {
   if(!isAdmin())return;
   const result=await supabase.functions.invoke(FUNCTION_NAME,{body:{action,profile_id:profileId,make_admin:makeAdmin}});
   if(result.error||!result.data||(!result.data.approved&&!result.data.rejected)){
-    toast(result.data&&result.data.error?result.data.error:(result.error?result.error.message:"No se pudo actualizar la solicitud."));return;
+    toast(await getFunctionErrorMessage(result,"No se pudo actualizar la solicitud."));return;
   }
   await loadFamilyData();render();
   toast(action==="approve_profile"?(makeAdmin?"Perfil aprobado con permisos de administrador.":"Ingreso aprobado."):"Solicitud rechazada.");
