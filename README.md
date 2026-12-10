@@ -45,7 +45,7 @@ El código de perfil se muestra al terminar el registro. Debe guardarse: junto c
 ## Backend
 
 - Supabase Project ref: `dwgppbquidjbrcllwitw`
-- Edge Function: `family-access` (versión 4)
+- Edge Function: `family-access` (versión 5)
 - Bucket privado: `family-evidence`
 - Bucket privado: `family-avatars`
 
