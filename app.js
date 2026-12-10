@@ -14,7 +14,7 @@ const AREAS = {
 };
 const COLORS = ["#229ed0", "#d84f9d", "#805bd6", "#249b76", "#d68a26"];
 const SOFT = ["#dff7ff", "#ffe0f2", "#eee5ff", "#ddf6eb", "#fff0c9"];
-const SAFE_PROFILE_FIELDS = "id,household_id,auth_user_id,full_name,age,role,avatar_path,is_active,is_admin,approval_status,approved_at,approved_by,workload_target";
+const SAFE_PROFILE_FIELDS = "id,household_id,auth_user_id,full_name,age,role,avatar_path,is_active,is_admin,approval_status,workload_target";
 
 let session = null;
 let activeProfile = null;
