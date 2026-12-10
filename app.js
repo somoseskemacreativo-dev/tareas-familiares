@@ -518,7 +518,7 @@ function setFormValues(form, task) {
 }
 function openNewTaskModal() {
   if (!isAdmin()) return;
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Nueva tarea</h2></div><button class="close-btn" data-close-modal>×</button></div>' + taskFormHTML("newTaskForm") + '</div></div>';
+  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Nueva tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' + taskFormHTML("newTaskForm") + '</div></div>';
 }
 function openEditTaskModal(taskId, occurrenceId) {
   if (!isAdmin()) return;
@@ -527,7 +527,7 @@ function openEditTaskModal(taskId, occurrenceId) {
   if (!task || !occurrence) return;
   const participants = state.participants.filter(item => item.occurrence_id === occurrenceId);
   const viewTask = Object.assign({}, task, { occurrenceId, dueAt: occurrence.due_at, participants });
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Editar tarea</h2></div><button class="close-btn" data-close-modal>×</button></div>' + taskFormHTML("editTaskForm", viewTask) + '</div></div>';
+  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Editar tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' + taskFormHTML("editTaskForm", viewTask) + '</div></div>';
   const form = $("#editTaskForm");
   form.elements.title.value = task.title;
   setFormValues(form, task);
@@ -631,7 +631,7 @@ function openEvidenceModal(participantId) {
   const task = occurrence && state.tasks.find(item => item.id === occurrence.task_id);
   if (!task) return;
   const needsBefore = participant.status !== "in_progress";
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">EVIDENCIA FOTOGRÁFICA</div><h2>Completar tarea</h2><p class="subtitle">' + escapeHTML(task.title) + '</p></div><button class="close-btn" data-close-modal>×</button></div>' +
+  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">EVIDENCIA FOTOGRÁFICA</div><h2>Completar tarea</h2><p class="subtitle">' + escapeHTML(task.title) + '</p></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' +
     '<form id="evidenceForm" data-participant-id="' + participant.id + '">' +
     '<div class="photo-upload-grid">' +
     (needsBefore ? '<div class="photo-upload"><div>📷</div><strong>Foto del antes</strong><small>Cómo estaba el espacio</small><input type="file" name="before" accept="image/*" capture="environment" required><img class="preview-img" alt="Vista previa antes"></div>' : '<div class="photo-upload"><div>✓</div><strong>Foto del antes</strong><small>Ya fue registrada.</small><p class="small-muted">La evidencia inicial está guardada.</p></div>') +
@@ -716,7 +716,7 @@ function openReviewModal(participantId) {
   const occurrence = state.occurrences.find(item => item.id === participant.occurrence_id);
   const task = occurrence && state.tasks.find(item => item.id === occurrence.task_id);
   const profile = profileById(participant.profile_id);
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">REVISIÓN DEL ADULTO</div><h2>' + escapeHTML(task ? task.title : "Revisar tarea") + '</h2><p class="subtitle">Responsable: ' + escapeHTML(profile ? profile.full_name : "") + '</p></div><button class="close-btn" data-close-modal>×</button></div>' +
+  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">REVISIÓN DEL ADULTO</div><h2>' + escapeHTML(task ? task.title : "Revisar tarea") + '</h2><p class="subtitle">Responsable: ' + escapeHTML(profile ? profile.full_name : "") + '</p></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' +
     '<div class="feed-photos"><div class="feed-photo"><img src="' + escapeHTML(participant.beforeUrl || "") + '" alt="Antes"><span>ANTES</span></div><div class="feed-photo"><img src="' + escapeHTML(participant.afterUrl || "") + '" alt="Después"><span>DESPUÉS</span></div></div>' +
     '<form id="reviewForm" data-participant-id="' + participant.id + '"><div class="field" style="margin-top:14px"><label>Comentario obligatorio</label><textarea name="comment" maxlength="1000" required placeholder="Describe qué quedó bien o qué debe corregirse."></textarea></div>' +
     '<div class="review-actions"><button class="soft-btn" type="submit" name="decision" value="approved">✓ Aprobar tarea</button><button class="danger-btn" type="submit" name="decision" value="needs_changes">↻ Solicitar corrección</button></div></form></div></div>';
@@ -869,6 +869,11 @@ function setView(view) {
 }
 function bindEvents() {
   document.addEventListener("click", async event => {
+    const closeButton = event.target.closest?.(".close-btn[data-close-modal]");
+    if (closeButton || event.target.classList?.contains("modal-backdrop")) {
+      $("#modalRoot").innerHTML = "";
+      return;
+    }
     const tab = event.target.closest("[data-auth-tab]");
     if (tab) {
       authTab = tab.dataset.authTab;
@@ -929,10 +934,6 @@ function bindEvents() {
       await setMood(mood.dataset.mood);
       return;
     }
-    if (event.target.matches("[data-close-modal]")) {
-      $("#modalRoot").innerHTML = "";
-      return;
-    }
     if (event.target.id === "logoutBtnSettings") {
       await supabase.auth.signOut();
       return;
@@ -946,6 +947,11 @@ function bindEvents() {
     }
     if (event.target.id === "logoutFromError") {
       await supabase.auth.signOut();
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && $("#modalRoot")?.childElementCount) {
+      $("#modalRoot").innerHTML = "";
     }
   });
   document.addEventListener("change", event => {
