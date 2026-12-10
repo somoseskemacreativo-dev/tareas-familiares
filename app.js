@@ -10,6 +10,8 @@ const AREAS = {
   lavandero: { label: "Lavandero", icon: "🧺" },
   sala: { label: "Sala", icon: "🛋️" },
   balcon: { label: "Balcón", icon: "🪴" },
+  dormitorio: { label: "Dormitorio", icon: "🛏️" },
+  oficina: { label: "Oficina", icon: "💻" },
   general: { label: "General", icon: "🏠" }
 };
 const COLORS = ["#229ed0", "#d84f9d", "#805bd6", "#249b76", "#d68a26"];
@@ -128,6 +130,9 @@ function statusLabel(key) {
     cancelled: "Cancelada",
     pending: "Pendiente"
   })[key] || "Pendiente";
+}
+function formatLoadUnits(value) {
+  return Number(value || 0).toLocaleString("es-AR", { maximumFractionDigits: 1 });
 }
 function weeklyTotals() {
   const totals = {};
@@ -335,9 +340,9 @@ function renderHome() {
   const total = Object.values(totals).reduce((sum, value) => sum + value, 0);
   const createButton = isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "";
   const memberRows = state.profiles.map(profile => {
-    const value = Math.round(totals[profile.id] || 0);
+    const value = Number((totals[profile.id] || 0).toFixed(1));
     const percent = total ? Math.round(value / total * 100) : 0;
-    return '<div><div class="member-line">' + memberAvatar(profile.id) + '<div><div class="member-name">' + escapeHTML(profile.full_name) + '</div><div class="member-meta">' + value + ' min · objetivo ' + Number(profile.workload_target || (profile.role === "child" ? 20 : 40)) + '%</div></div><div class="member-percent">' + percent + '%</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, percent) + '%;background:' + profileColor(profile.id) + '"></div></div></div>';
+    return '<div><div class="member-line">' + memberAvatar(profile.id) + '<div><div class="member-name">' + escapeHTML(profile.full_name) + '</div><div class="member-meta">' + formatLoadUnits(value) + ' unidades · objetivo ' + Number(profile.workload_target || (profile.role === "child" ? 20 : 40)) + '%</div></div><div class="member-percent">' + percent + '%</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, percent) + '%;background:' + profileColor(profile.id) + '"></div></div></div>';
   }).join("");
   return heading("RESUMEN FAMILIAR", "¡Hola, " + escapeHTML(activeProfile.full_name.split(" ")[0]) + "!", "¡Pequeñas tareas, grandes logros en equipo!", createButton) +
     '<section class="home-hero"><div class="hero-copy"><span class="hero-tag">✦ ' + escapeHTML(householdName.toLocaleUpperCase("es-AR")) + '</span><h2>¡En esta casa,<br>todos sumamos!</h2><p>Nos ayudamos, compartimos y celebramos cada logro.</p><div class="hero-chips"><span>💜 En familia</span><span>⭐ Paso a paso</span></div></div><div class="hero-illustration-emoji" aria-hidden="true">🏡</div><span class="hero-sparkle sparkle-one">✦</span><span class="hero-sparkle sparkle-two">✳</span></section>' +
@@ -345,9 +350,9 @@ function renderHome() {
     statCard("☑", "Pendientes", pending.length, "En el espacio familiar") +
     statCard("◷", "Mis tareas", mine.length, "Asignadas a ti") +
     statCard("✓", "Aprobadas", done.length, "En el historial") +
-    statCard("◔", "Esfuerzo semanal", Math.round(total) + " min", "Tiempo estimado asignado") +
+    statCard("◔", "Carga semanal", formatLoadUnits(total), "Unidades de tarea distribuidas") +
     '</div><div class="grid dashboard-grid"><section class="card"><div class="section-head"><div><h2>Lo que toca hoy <span class="title-sticker">☀️</span></h2><p>' + fmtDate(new Date().toISOString(), { weekday: "long", day: "numeric", month: "long" }) + '</p></div><button class="text-link" data-view="tasks">Ver todas →</button></div>' +
-    (today.length ? '<div class="task-list">' + today.slice(0, 6).map(item => '<div class="task-row"><div class="task-symbol">' + (AREAS[item.area] || AREAS.general).icon + '</div><div class="task-copy"><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(participant => profileById(participant.profile_id)?.full_name || "Integrante").join(", ")) + ' · ' + fmtTime(item.dueAt) + ' · ' + item.estimated_minutes + ' min</small></div><span class="pill ' + statusKey(item) + '">' + statusLabel(statusKey(item)) + '</span>' + (item.myParticipant && ["assigned", "needs_changes", "in_progress"].includes(item.myParticipant.status) ? '<button class="task-mini-btn done" data-evidence="' + item.myParticipant.id + '">Hacer</button>' : "") + '</div>').join("") + '</div>' :
+    (today.length ? '<div class="task-list">' + today.slice(0, 6).map(item => '<div class="task-row"><div class="task-symbol">' + (AREAS[item.area] || AREAS.general).icon + '</div><div class="task-copy"><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(participant => profileById(participant.profile_id)?.full_name || "Integrante").join(", ")) + ' · ' + fmtTime(item.dueAt) + '</small></div><span class="pill ' + statusKey(item) + '">' + statusLabel(statusKey(item)) + '</span>' + (item.myParticipant && ["assigned", "needs_changes", "in_progress"].includes(item.myParticipant.status) ? '<button class="task-mini-btn done" data-evidence="' + item.myParticipant.id + '">Hacer</button>' : "") + '</div>').join("") + '</div>' :
       '<div class="empty-state"><div class="emoji">🌿</div><strong>¡Todo tranquilo por ahora!</strong><p>No hay tareas pendientes para hoy.</p></div>') +
     '</section><section class="card balance-card"><div class="section-head"><div><h2>Equilibrio familiar <span class="title-sticker">🌈</span></h2><p>Distribución de esfuerzo esta semana</p></div></div><div class="member-list">' + memberRows + '</div><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria. Las tareas no aptas para Victoria solo se asignan a adultos.</div></section></div>';
 }
@@ -381,7 +386,7 @@ function taskCard(item) {
   const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
   return '<article class="task-card"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
     '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span></div>' +
-    '<div class="task-details">' + area.label + ' · ' + Number(item.estimated_minutes || 0) + ' min · ' + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
+    '<div class="task-details">' + area.label + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
     '<div class="participant-list">' + people + '</div>' +
@@ -435,7 +440,7 @@ function renderCalendar() {
     const key = entry[0];
     const list = entry[1];
     return '<div class="day-group"><div class="day-label"><strong>' + (key === "Sin fecha" ? key : fmtDate(key, { weekday: "short", day: "numeric", month: "short" })) + '</strong><small>' + list.length + ' tareas</small></div><div class="day-tasks">' +
-      list.map(item => '<div class="calendar-task"><span>' + (AREAS[item.area] || AREAS.general).icon + '</span><div><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(p => profileById(p.profile_id)?.full_name || "Integrante").join(", ")) + ' · ' + item.estimated_minutes + ' min</small></div><span class="spacer"></span><span class="pill ' + statusKey(item) + '">' + fmtTime(item.dueAt) + '</span></div>').join("") +
+      list.map(item => '<div class="calendar-task"><span>' + (AREAS[item.area] || AREAS.general).icon + '</span><div><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(p => profileById(p.profile_id)?.full_name || "Integrante").join(", ")) + '</small></div><span class="spacer"></span><span class="pill ' + statusKey(item) + '">' + fmtTime(item.dueAt) + '</span></div>').join("") +
       '</div></div>';
   }).join("");
   return heading("PLANIFICACIÓN", "Calendario familiar", "Próximas tareas y horarios.") +
@@ -453,17 +458,17 @@ function renderStats() {
   });
   const completed = items.filter(item => statusKey(item) === "completed").length;
   const rows = state.profiles.map(profile => {
-    const minutes = Math.round(totals[profile.id] || 0);
-    const percent = total ? Math.round(minutes / total * 100) : 0;
-    return '<div class="distribution-row"><div class="distribution-head"><span>' + escapeHTML(profile.full_name) + ' <small>· objetivo ' + Number(profile.workload_target || 0) + '%</small></span><span>' + percent + '% · ' + minutes + ' min</span></div><div class="distribution-bar"><span style="width:' + percent + '%;background:' + profileColor(profile.id) + '"></span></div></div>';
+    const units = Number((totals[profile.id] || 0).toFixed(1));
+    const percent = total ? Math.round(units / total * 100) : 0;
+    return '<div class="distribution-row"><div class="distribution-head"><span>' + escapeHTML(profile.full_name) + ' <small>· objetivo ' + Number(profile.workload_target || 0) + '%</small></span><span>' + percent + '% · ' + formatLoadUnits(units) + ' unidades</span></div><div class="distribution-bar"><span style="width:' + percent + '%;background:' + profileColor(profile.id) + '"></span></div></div>';
   }).join("");
   return heading("SEGUIMIENTO", "Estadísticas", "Una visión transparente del esfuerzo familiar.") +
-    '<div class="grid stats-grid">' + statCard("◷", "Minutos asignados", Math.round(total), "Esta semana") +
+    '<div class="grid stats-grid">' + statCard("◷", "Unidades de carga", formatLoadUnits(total), "Esta semana") +
     statCard("✓", "Tareas aprobadas", completed, "De " + items.length + " programadas") +
     statCard("↗", "Cumplimiento", items.length ? Math.round(completed / items.length * 100) + "%" : "0%", "Tareas aprobadas") +
     statCard("♧", "Integrantes", state.profiles.length, "Miembros activos") + '</div>' +
-    '<div class="grid stats-panels"><section class="card"><h2>Distribución real</h2><p class="subtitle">Porcentaje del tiempo estimado asignado esta semana.</p>' + rows + '</section>' +
-    '<section class="card"><h2>Reglas de equilibrio</h2><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria, medido por minutos estimados.</div><hr class="soft"><p class="small-muted">• La asignación automática favorece a quien tenga mayor déficit frente a su objetivo.</p><p class="small-muted">• Las tareas no aptas para Victoria solo se asignan a adultos.</p><p class="small-muted">• Las tareas recurrentes generan la siguiente fecha después de la aprobación.</p><p class="small-muted">• Los datos se sincronizan desde la base familiar.</p></section></div>';
+    '<div class="grid stats-panels"><section class="card"><h2>Distribución real</h2><p class="subtitle">Porcentaje de la carga de tareas asignada esta semana.</p>' + rows + '</section>' +
+    '<section class="card"><h2>Reglas de equilibrio</h2><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria, medido por unidades de tarea distribuidas.</div><hr class="soft"><p class="small-muted">• La asignación automática favorece a quien tenga mayor déficit frente a su objetivo.</p><p class="small-muted">• Las tareas no aptas para Victoria solo se asignan a adultos.</p><p class="small-muted">• Las tareas recurrentes generan la siguiente fecha después de la aprobación.</p><p class="small-muted">• Los datos se sincronizan desde la base familiar.</p></section></div>';
 }
 function renderAdmin() {
   if (!isAdmin()) return renderHome();
@@ -492,7 +497,6 @@ function taskFormHTML(id, task = null) {
   return '<form id="' + id + '" class="form-grid" ' + (task ? 'data-edit-task-id="' + task.id + '" data-edit-occurrence-id="' + task.occurrenceId + '"' : "") + '>' +
     '<div class="field full"><label>Nombre de la tarea</label><input name="title" placeholder="Ej. Limpiar la cocina" required maxlength="120" value="' + escapeHTML(task ? task.title : "") + '"></div>' +
     '<div class="field"><label>Área del hogar</label><select name="area">' + areaOptions + '</select></div>' +
-    '<div class="field"><label>Tiempo estimado</label><select name="minutes"><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="20" selected>20 minutos</option><option value="30">30 minutos</option><option value="45">45 minutos</option><option value="60">1 hora</option><option value="90">1 hora y media</option></select></div>' +
     '<div class="field"><label>Visibilidad</label><select name="visibility"><option value="shared">Compartida · visible para todos</option><option value="personal">Personal · responsable y admins</option></select></div>' +
     (!isEdit ? '<div class="field"><label>Asignación</label><select name="assignmentMode" class="assignment-mode"><option value="automatic">Aleatoria ponderada</option><option value="individual">Exclusiva de una persona</option><option value="collaborative">Colaborativa · varios responsables</option></select></div>' +
       '<div class="field exclusive-field hidden"><label>Responsable</label><select name="assignee">' + profileOptions + '</select></div>' +
@@ -503,11 +507,10 @@ function taskFormHTML(id, task = null) {
     '<div class="field"><label>Intervalo</label><input name="frequencyInterval" type="number" min="1" max="365" value="' + (task ? Number(task.frequency_interval || 1) : 1) + '" required></div>' +
     '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">' + escapeHTML(task ? task.description : "") + '</textarea></div>' +
     '<div class="field full"><label class="checkline"><input type="checkbox" name="childSafe" ' + (task ? (task.child_safe ? "checked" : "") : "checked") + '> Esta tarea es apropiada para Victoria (12 años). No marcar si implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas.</label></div>' +
-    '<div class="field full"><button class="primary-btn" type="submit">' + (isEdit ? "Guardar cambios →" : "Crear y asignar tarea →") + '</button><p class="small-muted">La asignación automática pondera el esfuerzo semanal según 40% / 40% / 20%.</p></div></form>';
+    '<div class="field full"><button class="primary-btn" type="submit">' + (isEdit ? "Guardar cambios →" : "Crear y asignar tarea →") + '</button><p class="small-muted">La asignación automática distribuye la carga semanal según 40% / 40% / 20%.</p></div></form>';
 }
 function setFormValues(form, task) {
   form.elements.area.value = task.area || "general";
-  form.elements.minutes.value = String(task.estimated_minutes || 20);
   form.elements.visibility.value = task.visibility || "shared";
   form.elements.frequency.value = task.frequency_unit || "once";
   form.elements.frequencyInterval.value = String(task.frequency_interval || 1);
@@ -534,7 +537,6 @@ async function saveTask(form) {
   if (!isAdmin()) return;
   const data = new FormData(form);
   const title = String(data.get("title") || "").trim();
-  const minutes = Number(data.get("minutes"));
   const childSafe = data.get("childSafe") === "on";
   const dueAt = new Date(data.get("dueAt"));
   if (!title || !Number.isFinite(dueAt.getTime())) {
@@ -550,7 +552,6 @@ async function saveTask(form) {
     const update = await supabase.from("tasks").update({
       title,
       area: data.get("area"),
-      estimated_minutes: minutes,
       visibility: data.get("visibility"),
       child_safe: childSafe,
       description: String(data.get("description") || "").trim() || null,
@@ -586,7 +587,7 @@ async function saveTask(form) {
     const rpc = await supabase.rpc("create_task_and_assign", {
       p_title: title,
       p_area: String(data.get("area") || "general"),
-      p_estimated_minutes: minutes,
+      p_estimated_minutes: 1,
       p_visibility: String(data.get("visibility") || "shared"),
       p_assignment_mode: mode,
       p_frequency_unit: String(data.get("frequency") || "once"),
