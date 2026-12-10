@@ -72,3 +72,20 @@ body[data-mood="night"] .modal-backdrop{background:rgba(0,0,0,.72)}
 body[data-mood="night"] .auth-screen{background:radial-gradient(circle at 10% 10%,#514477 0,transparent 28%),#17161d}
 body[data-mood="night"] .auth-card{background:#292631;color:#f7f4fc;border-color:#08070b}
 @media(max-width:760px){.auth-card{padding:22px}.profile-checkboxes{grid-template-columns:1fr}.favor-row{align-items:flex-start;flex-direction:column}.review-actions{flex-direction:column}}
+
+
+/* Passwordless family profiles and approval queue */
+.request-list{display:grid;gap:12px;margin-top:14px}
+.request-card{padding:16px;border:2px solid #1d1b22;border-radius:16px;box-shadow:3px 3px 0 #1d1b22;background:#fff}
+.request-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.request-card-head strong{font-size:15px}
+.request-card-head p{margin:5px 0 0;color:#777083;font-size:12px}
+.request-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.request-actions button{min-height:38px;padding:9px 12px;font-size:11px}
+.request-card .pill.pending{background:#fff0c9;color:#6b4a00}
+#copyRegistrationCode{width:100%}
+@media(max-width:760px){
+ .request-actions{display:grid;grid-template-columns:1fr}
+ .request-actions button{width:100%}
+ .request-card-head{align-items:flex-start}
+}
