@@ -188,6 +188,7 @@ async function handleProfileLogin(form) {
   button.disabled = true; button.textContent = "Validando tu perfil…";
   const response = await supabase.functions.invoke(FUNCTION_NAME,{body:{action:"profile_login",login_code:String(data.get("login_code")||"").trim(),pin:String(data.get("pin")||"")}});
   if(response.error||!response.data||!response.data.token_hash){renderAuth(response.data&&response.data.error?response.data.error:"No se pudo validar el perfil. Comprueba el código y el PIN.","error");return;}
+  localStorage.setItem("tf-last-profile-code",String(data.get("login_code")||"").trim());
   const verified=await supabase.auth.verifyOtp({token_hash:response.data.token_hash,type:"magiclink"});
   if(verified.error){renderAuth("No se pudo iniciar la sesión. Inténtalo otra vez.","error");return;}
   await bootstrapApp();
