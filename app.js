@@ -272,8 +272,8 @@ async function handleRegister(form) {
     return;
   }
   if (!result.data.session) {
-    renderAuth("Te enviamos un correo de confirmación. Confirma tu dirección y luego vuelve aquí para iniciar sesión y terminar de crear el hogar.", "success");
     authTab = "login";
+    renderAuth("Te enviamos un correo de confirmación. Confirma tu dirección y luego vuelve aquí para iniciar sesión y terminar de crear el hogar.", "success");
     return;
   }
   await bootstrapApp();
@@ -1020,6 +1020,13 @@ function bindEvents() {
       openNewTaskModal();
       return;
     }
+    if (action && action.dataset.action === "forgot-password") {
+      const email = String($("#loginEmail")?.value || "").trim().toLowerCase();
+      if (!email) { toast("Escribe primero tu correo electrónico."); return; }
+      const reset = await supabase.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
+      toast(reset.error ? reset.error.message : "Si el correo está registrado, recibirás un enlace para restablecer la contraseña.");
+      return;
+    }
     const evidence = event.target.closest("[data-evidence]");
     if (evidence) {
       openEvidenceModal(evidence.dataset.evidence);
@@ -1065,7 +1072,7 @@ function bindEvents() {
       $("#modalRoot").innerHTML = "";
       return;
     }
-    if (event.target.id === "logoutBtnSettings" || event.target.id === "logoutBtn") {
+    if (event.target.id === "logoutBtnSettings") {
       await supabase.auth.signOut();
       showSignedOut();
       return;
