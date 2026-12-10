@@ -199,6 +199,27 @@ function renderAuth(message = "", messageType = "info") {
     '<div class="auth-foot">🔒 Tu información y tus fotografías se guardan en un espacio privado de tu familia. Cada integrante entra con su propio acceso.</div>' +
     '</div></div>';
 }
+function renderPasswordRecovery() {
+  $("#authRoot").hidden = false;
+  $(".app-shell").hidden = true;
+  $(".mobile-nav").hidden = true;
+  $("#authRoot").innerHTML = '<div class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="brand-mark">⌂</div><div><strong>Tareas</strong><span>Familiares</span></div></div><div class="eyebrow">SEGURIDAD DE LA CUENTA</div><h1>Elige una nueva contraseña.</h1><p class="subtitle">Usa al menos 8 caracteres y evita compartirla.</p><form id="passwordRecoveryForm" class="form-grid"><div class="field full"><label>Nueva contraseña</label><input name="password" type="password" minlength="8" autocomplete="new-password" required></div><div class="field full"><button class="primary-btn" type="submit">Guardar contraseña →</button></div></form></div></div>';
+}
+async function handlePasswordRecovery(form) {
+  const password = String(new FormData(form).get("password") || "");
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = "Actualizando…";
+  const result = await supabase.auth.updateUser({ password });
+  if (result.error) {
+    button.disabled = false;
+    button.textContent = "Guardar contraseña →";
+    toast(result.error.message);
+    return;
+  }
+  toast("Contraseña actualizada.");
+  await bootstrapApp();
+}
 function renderHouseholdSetup(message = "") {
   const pending = JSON.parse(localStorage.getItem("tf-pending-household") || "{}");
   const emailName = session && session.user && session.user.email ? session.user.email.split("@")[0] : "";
@@ -579,7 +600,7 @@ function renderAdmin() {
     '<form id="createChildForm" class="form-grid"><div class="field full"><h3>Crear perfil infantil</h3><p class="small-muted">El código y el PIN permiten entrar sin correo electrónico.</p></div><div class="field full"><label>Nombre</label><input name="full_name" value="Victoria" maxlength="80" required></div><div class="field"><label>Edad</label><input name="age" type="number" min="1" max="17" value="12" required></div><div class="field"><label>PIN (4 a 8 dígitos)</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" required></div><div class="field full"><button class="primary-btn" type="submit">Crear acceso de Victoria →</button></div></form></div></section>';
 }
 function taskFormHTML(id, task = null) {
-  const profileOptions = state.profiles.map(profile => '<option value="' + profile.id + '">' + escapeHTML(profile.full_name) + (profile.role === "child" ? " · 12 años" : " · Adulto") + '</option>').join("");
+  const profileOptions = state.profiles.map(profile => '<option value="' + profile.id + '">' + escapeHTML(profile.full_name) + (profile.role === "child" ? " · " + profile.age + " años" : " · Adulto") + '</option>').join("");
   const areaOptions = Object.entries(AREAS).map(entry => '<option value="' + entry[0] + '">' + entry[1].icon + " " + entry[1].label + '</option>').join("");
   const selectedParticipants = task ? task.participants.map(p => p.profile_id) : [];
   const selectedChecks = state.profiles.map(profile => '<label class="profile-option"><input type="checkbox" name="selectedProfiles" value="' + profile.id + '" ' + (selectedParticipants.includes(profile.id) ? "checked" : "") + '> ' + escapeHTML(profile.full_name) + '</label>').join("");
@@ -1122,6 +1143,9 @@ function bindEvents() {
     } else if (form.id === "householdSetupForm") {
       event.preventDefault();
       await handleHouseholdSetup(form);
+    } else if (form.id === "passwordRecoveryForm") {
+      event.preventDefault();
+      await handlePasswordRecovery(form);
     } else if (form.id === "newTaskForm" || form.id === "adminTaskForm" || form.id === "editTaskForm") {
       event.preventDefault();
       await saveTask(form);
@@ -1178,6 +1202,9 @@ async function startApp() {
       activeProfile = null;
       householdId = null;
       showSignedOut();
+    } else if (event === "PASSWORD_RECOVERY") {
+      session = nextSession;
+      renderPasswordRecovery();
     } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
       session = nextSession;
       if (event === "SIGNED_IN" || event === "USER_UPDATED") window.setTimeout(() => bootstrapApp(), 0);
