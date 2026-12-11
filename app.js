@@ -245,6 +245,7 @@ async function bootstrapApp() {
   } finally {loading=false;}
 }
 function showSignedOut() {
+  closeTaskModal();
   if (realtimeChannel) {
     supabase.removeChannel(realtimeChannel);
     realtimeChannel = null;
@@ -269,12 +270,14 @@ async function loadFamilyData() {
     supabase.from("task_comments").select("*").eq("household_id",householdId).order("created_at"),
     supabase.from("task_reactions").select("*").eq("household_id",householdId),
     supabase.from("user_settings").select("mood,notifications_enabled").eq("profile_id",activeProfile.id).maybeSingle(),
-    pendingQuery
+    pendingQuery,
+    supabase.from("favor_requests").select("*").eq("household_id",householdId).order("created_at",{ascending:false}),
+    supabase.from("notifications").select("*").eq("profile_id",activeProfile.id).order("created_at",{ascending:false}).limit(30)
   ]);
   const error=queries.find(result=>result.error);if(error)throw error.error;
   state.profiles=queries[0].data||[];state.tasks=queries[1].data||[];state.occurrences=queries[2].data||[];
   state.participants=queries[3].data||[];state.comments=queries[4].data||[];state.reactions=queries[5].data||[];
-  state.settings=queries[6].data||{mood:"color",notifications_enabled:true};state.pendingProfiles=queries[7].data||[];
+  state.settings=queries[6].data||{mood:"color",notifications_enabled:true};state.pendingProfiles=queries[7].data||[];state.favors=queries[8].data||[];state.notifications=queries[9].data||[];
   const evidence=state.participants.filter(participant=>participant.before_path||participant.after_path);
   await Promise.all(evidence.map(async participant=>{
     if(participant.before_path){const result=await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(participant.before_path,3600);participant.beforeUrl=result.data&&result.data.signedUrl?result.data.signedUrl:"";}
@@ -290,6 +293,8 @@ function setupRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "task_comments", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "task_reactions", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: "household_id=eq." + householdId }, scheduleRefresh)
+    .on("postgres_changes",{event:"*",schema:"public",table:"favor_requests",filter:"household_id=eq."+householdId},scheduleRefresh)
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"notifications",filter:"profile_id=eq."+activeProfile.id},payload=>{toast(payload.new.title+": "+payload.new.body);showNotification(payload.new.title,payload.new.body);scheduleRefresh();})
     .subscribe();
 }
 function scheduleRefresh() {
@@ -305,6 +310,8 @@ function scheduleRefresh() {
 }
 function updateHeader() {
   $("#activeUserName").textContent = activeProfile.full_name;
+  const n=(state.favors||[]).filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending").length;
+  $("#notificationBtn").textContent=n?"🔔 "+n:"♢";
   $("#userAvatar").textContent = initials(activeProfile.full_name);
   $("#userAvatar").style.background = profileSoft(activeProfile.id);
   $("#userAvatar").style.color = profileColor(activeProfile.id);
@@ -318,9 +325,12 @@ function applyMood() {
 function render() {
   if (!activeProfile) return;
   const root = $("#viewRoot");
+  const drafts=new Map($("form[data-comment]",root).map(f=>[f.dataset.comment,f.elements.comment.value]));
+  const focused=document.activeElement?.closest?.("form[data-comment]")?.dataset.comment;
   const viewFunctions = { home: renderHome, tasks: renderTasks, wall: renderWall, calendar: renderCalendar, stats: renderStats, admin: renderAdmin, settings: renderSettings };
   if (currentView === "admin" && !isAdmin()) currentView = "home";
   root.innerHTML = (viewFunctions[currentView] || renderHome)();
+  $("form[data-comment]",root).forEach(f=>{if(drafts.has(f.dataset.comment))f.elements.comment.value=drafts.get(f.dataset.comment);if(f.dataset.comment===focused)f.elements.comment.focus();});tickTaskClocks();
   $$("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === currentView));
   updateHeader();
 }
@@ -368,11 +378,17 @@ function taskCard(item) {
   const mine = item.myParticipant;
   let actions = "";
   if (mine && ["assigned", "needs_changes", "in_progress"].includes(mine.status)) {
-    actions += '<button class="task-mini-btn done" data-evidence="' + mine.id + '">' + (mine.status === "in_progress" ? "＋ Foto final" : "＋ Evidencia y completar") + '</button>';
+    actions += '<button class="task-mini-btn done" data-evidence="' + mine.id + '">' + (mine.status === "in_progress" ? "Terminé la tarea" : "Iniciar tarea") + '</button>';
   } else if (mine && mine.status === "submitted") {
     actions += '<span class="pill submitted">En revisión del adulto</span>';
   } else if (mine && mine.status === "approved") {
     actions += '<span class="pill completed">Aprobada</span>';
+  }
+  if(mine?.status==="in_progress") actions += '<span class="task-clock" data-started="'+escapeHTML(mine.started_at||"")+'">00:00:00</span>';
+  if(mine?.status==="assigned"){
+    const favor=(state.favors||[]).find(f=>f.task_participant_id===mine.id);
+    if(!favor)actions+='<button type="button" class="task-mini-btn" data-favor="'+mine.id+'">Pedir favor</button>';
+    else if(favor.status==="pending")actions+='<span class="pill pending">Favor pendiente</span>';
   }
   if (activeProfile.role === "adult") {
     item.participants.filter(canReview).forEach(participant => {
@@ -386,13 +402,45 @@ function taskCard(item) {
   const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
   return '<article class="task-card"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
     '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span></div>' +
-    '<div class="task-details">' + area.label + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
+    '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
     '<div class="participant-list">' + people + '</div>' +
     (actions ? '<div class="task-card-bottom">' + actions + '</div>' : "") +
     '</div></article>';
 }
+function favorInbox(){
+ const all=(state.favors||[]).filter(f=>f.requester_profile_id===activeProfile.id||f.recipient_profile_id===activeProfile.id);
+ const incoming=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending");
+ const outgoing=all.filter(f=>f.requester_profile_id===activeProfile.id).slice(0,8);
+ const debts=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="completed"&&!f.reciprocal_of&&!all.some(x=>x.reciprocal_of===f.id&&["pending","accepted","completed"].includes(x.status)));
+ if(!all.length)return "";
+ return '<section class="card favor-inbox"><h2>🤝 Favores familiares</h2>'+
+ incoming.map(f=>'<div class="favor-row"><div><strong>'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+'</strong><p>'+escapeHTML(f.task_title||"Tarea")+'</p></div><div><button type="button" class="task-mini-btn done" data-favor-accept="'+f.id+'">Aceptar</button> <button type="button" class="task-mini-btn" data-favor-reject="'+f.id+'">Rechazar</button></div></div>').join("")+
+ outgoing.map(f=>'<p>'+escapeHTML(f.task_title||"Tarea")+' · '+escapeHTML(profileById(f.recipient_profile_id)?.full_name||"Integrante")+' · '+({pending:"Pendiente",accepted:"Aceptado",rejected:"Rechazado",completed:"Realizado",cancelled:"Cancelado"}[f.status]||f.status)+(f.response_reason?" — "+escapeHTML(f.response_reason):"")+'</p>').join("")+
+ debts.map(f=>'<p>Favor de vuelta disponible con '+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' (elige una tarea asignada a ti y pulsa Pedir favor).</p>').join("")+'</section>';
+}
+function openFavorModal(id){
+ const p=state.participants.find(x=>x.id===id);
+ if(!p||p.profile_id!==activeProfile.id||p.status!=="assigned")return;
+ const item=getTaskItems().find(x=>x.occurrenceId===p.occurrence_id);if(!item)return;
+ const choices=state.profiles.filter(x=>x.id!==activeProfile.id&&(x.role!=="child"||item.child_safe)&&!item.participants.some(t=>t.profile_id===x.id));
+ if(!choices.length){toast("No hay otro integrante disponible para esta tarea.");return;}
+ const all=state.favors||[];
+ const debts=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="completed"&&!f.reciprocal_of&&choices.some(x=>x.id===f.requester_profile_id)&&!all.some(x=>x.reciprocal_of===f.id&&["pending","accepted","completed"].includes(x.status)));
+ $("#modalRoot").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Pedir favor</h2><button type="button" class="close-btn" data-close-modal>×</button></div><p>'+escapeHTML(item.title)+'</p><form id="favorForm" data-id="'+id+'"><div class="field"><label>¿A quién?</label><select name="recipient" required>'+choices.map(x=>'<option value="'+x.id+'">'+escapeHTML(x.full_name)+'</option>').join("")+debts.map(f=>'<option value="'+f.requester_profile_id+'|'+f.id+'">'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' · devolver favor</option>').join("")+'</select></div><p class="small-muted">La solicitud solo afecta esta ocasión. No podrás iniciar la tarea mientras esperas respuesta.</p><button type="submit" class="primary-btn">Enviar solicitud</button></form></div></div>';
+}
+async function submitFavor(form){
+ const [recipient,reciprocal]=String(new FormData(form).get("recipient")||"").split("|");
+ const btn=form.querySelector("button[type=submit]");btn.disabled=true;
+ try{const r=await supabase.rpc("request_family_favor",{p_participant:form.dataset.id,p_recipient:recipient,p_reciprocal:reciprocal||null});if(r.error)throw r.error;closeTaskModal();await loadFamilyData();render();toast("Favor solicitado.");}catch(e){toast(e.message);btn.disabled=false;}
+}
+async function respondFavor(id,accept,reason=null){
+ const r=await supabase.rpc("respond_family_favor",{p_favor:id,p_accept:accept,p_reason:reason});
+ if(r.error){toast(r.error.message);return;}
+ await loadFamilyData();render();toast(accept?"Favor aceptado. Ya tienes la tarea asignada.":"Favor rechazado.");
+}
+
 function renderTasks() {
   const items = getTaskItems();
   const filtered = items.filter(item => {
@@ -403,12 +451,12 @@ function renderTasks() {
       (taskFilter === "completed" && key === "completed");
   });
   return heading("ORGANIZACIÓN", "Mis tareas", "Consulta responsables, fechas y evidencias.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
-    '<div class="filter-row">' +
+    favorInbox() + '<div class="filter-row">' +
     [["all", "Todas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
     '</div><div class="task-list">' + (filtered.length ? filtered.map(taskCard).join("") : '<div class="empty-state"><div class="emoji">🧹</div><strong>No hay tareas en esta vista</strong><p>Cuando haya nuevas actividades, aparecerán aquí.</p></div>') + '</div>';
 }
 function renderWall() {
-  const posts = state.participants.filter(participant => participant.status === "approved" && participant.before_path && participant.after_path && participant.beforeUrl && participant.afterUrl)
+  const posts = state.participants.filter(participant => ["submitted","approved","needs_changes"].includes(participant.status) && participant.before_path && participant.after_path && participant.beforeUrl && participant.afterUrl)
     .sort((a, b) => new Date(b.reviewed_at || b.completed_at || b.submitted_at || 0) - new Date(a.reviewed_at || a.completed_at || a.submitted_at || 0));
   const html = posts.map(participant => {
     const occurrence = state.occurrences.find(item => item.id === participant.occurrence_id);
@@ -420,13 +468,13 @@ function renderWall() {
     const likes = state.reactions.filter(reaction => reaction.task_id === task.id).length;
     return '<article class="card feed-card"><div class="feed-header">' + memberAvatar(profile.id) + '<div><strong>' + escapeHTML(profile.full_name) + '</strong><small>' + fmtDate(participant.reviewed_at || participant.submitted_at, { day: "numeric", month: "long" }) + '</small></div></div>' +
       '<div class="feed-photos"><div class="feed-photo"><img src="' + escapeHTML(participant.beforeUrl) + '" alt="Antes"><span>ANTES</span></div><div class="feed-photo"><img src="' + escapeHTML(participant.afterUrl) + '" alt="Después"><span>DESPUÉS</span></div></div>' +
-      '<div class="feed-body"><strong>' + escapeHTML(task.title) + '</strong><p>¡Una tarea más aprobada en equipo!</p>' +
+      '<div class="feed-body"><strong>' + escapeHTML(task.title) + '</strong><p>' + (participant.status === "approved" ? "¡Una tarea más aprobada en equipo!" : participant.status === "needs_changes" ? "Requiere corrección" : "En revisión de otro adulto") + ' · ' + (participant.duration_seconds == null ? "" : formatElapsed(participant.duration_seconds)) + '</p>' +
       '<div class="feed-actions"><button class="' + (liked ? "liked" : "") + '" data-like="' + task.id + '">' + (liked ? "♥" : "♡") + ' ' + likes + ' Me gusta</button><button data-focus-comment="' + task.id + '">▢ ' + comments.length + ' Comentarios</button></div>' +
       '<div class="comment-list">' + comments.slice(-4).map(comment => '<div class="comment"><strong>' + escapeHTML(profileById(comment.profile_id)?.full_name || "Integrante") + ':</strong> ' + escapeHTML(comment.body) + '</div>').join("") + '</div>' +
       '<form class="comment-form" data-comment="' + task.id + '"><input name="comment" placeholder="Escribe un comentario…" maxlength="500" required><button>Publicar</button></form></div></article>';
   }).join("");
-  return heading("MOMENTOS DEL HOGAR", "Muro familiar", "Los logros aparecen aquí después de la revisión de un adulto.") +
-    (html ? '<div class="feed-grid">' + html + '</div>' : '<div class="card empty-state"><div class="emoji">📸</div><strong>El muro está esperando sus primeras fotos</strong><p>Cuando una tarea sea aprobada, aparecerán aquí las fotos del antes y después.</p></div>');
+  return heading("MOMENTOS DEL HOGAR", "Muro familiar", "Las evidencias aparecen al terminar la tarea. Otro adulto debe aprobarlas.") +
+    (html ? '<div class="feed-grid">' + html + '</div>' : '<div class="card empty-state"><div class="emoji">📸</div><strong>El muro está esperando sus primeras fotos</strong><p>Cuando una tarea termine, aparecerán aquí las fotos del antes y después.</p></div>');
 }
 function renderCalendar() {
   const items = getTaskItems().filter(item => !["completed", "cancelled"].includes(statusKey(item)));
@@ -624,21 +672,53 @@ async function archiveTask(taskId) {
   render();
   toast("Tarea archivada.");
 }
-function openEvidenceModal(participantId) {
-  const participant = state.participants.find(item => item.id === participantId);
-  if (!participant || participant.profile_id !== activeProfile.id) return;
-  const occurrence = state.occurrences.find(item => item.id === participant.occurrence_id);
-  const task = occurrence && state.tasks.find(item => item.id === occurrence.task_id);
-  if (!task) return;
-  const needsBefore = participant.status !== "in_progress";
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">EVIDENCIA FOTOGRÁFICA</div><h2>Completar tarea</h2><p class="subtitle">' + escapeHTML(task.title) + '</p></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' +
-    '<form id="evidenceForm" data-participant-id="' + participant.id + '">' +
-    '<div class="photo-upload-grid">' +
-    (needsBefore ? '<div class="photo-upload"><div>📷</div><strong>Foto del antes</strong><small>Cómo estaba el espacio</small><input type="file" name="before" accept="image/*" capture="environment" required><img class="preview-img" alt="Vista previa antes"></div>' : '<div class="photo-upload"><div>✓</div><strong>Foto del antes</strong><small>Ya fue registrada.</small><p class="small-muted">La evidencia inicial está guardada.</p></div>') +
-    '<div class="photo-upload"><div>✨</div><strong>Foto del después</strong><small>Cómo quedó al terminar</small><input type="file" name="after" accept="image/*" capture="environment" required><img class="preview-img" alt="Vista previa después"></div></div>' +
-    '<p class="small-muted">Al enviar, la tarea pasará a revisión de un adulto. Solo otro adulto puede aprobarla.</p>' +
-    '<button class="primary-btn" style="width:100%;margin-top:12px" type="submit">Enviar evidencia →</button></form></div></div>';
+let cameraStream=null,cameraEpoch=0;
+function closeTaskModal(){
+ cameraEpoch++;if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}$("#modalRoot").innerHTML="";
 }
+function formatElapsed(seconds){
+ const n=Math.max(0,Math.floor(Number(seconds)||0));
+ return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,"0")).join(":");
+}
+function tickTaskClocks(){
+ $$("[data-started]").forEach(el=>{const t=Date.parse(el.dataset.started);el.textContent="⏱ "+formatElapsed(Number.isFinite(t)?(Date.now()-t)/1000:0);});
+}
+async function openEvidenceModal(participantId){
+ const participant=state.participants.find(p=>p.id===participantId);
+ if(!participant||participant.profile_id!==activeProfile.id||!["assigned","needs_changes","in_progress"].includes(participant.status))return;
+ if((state.favors||[]).some(f=>f.task_participant_id===participant.id&&f.status==="pending")){toast("Espera la respuesta al favor.");return;}
+ const occurrence=state.occurrences.find(o=>o.id===participant.occurrence_id);
+ const task=occurrence&&state.tasks.find(t=>t.id===occurrence.task_id);if(!task)return;
+ closeTaskModal();const finish=participant.status==="in_progress",epoch=cameraEpoch;
+ $("#modalRoot").innerHTML='<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">EVIDENCIA FOTOGRÁFICA</div><h2>'+(finish?"Terminé la tarea":"Iniciar tarea")+'</h2><p class="subtitle">'+escapeHTML(task.title)+'</p></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>'+
+ (finish&&participant.beforeUrl?'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><img style="width:100px;max-height:100px;object-fit:contain;border-radius:8px" src="'+escapeHTML(participant.beforeUrl)+'" alt="Foto inicial"><small>Repite este ángulo para la foto final.</small></div>':'')+
+ '<p class="small-muted">'+(finish?"Captura el resultado desde un ángulo similar.":"Captura el estado inicial. El reloj comenzará al guardar la foto.")+'</p><video id="taskCamera" autoplay playsinline muted style="width:100%;max-height:52vh;object-fit:contain;background:#17161d;border-radius:12px"></video><p id="cameraStatus" role="status">Solicitando acceso a la cámara…</p><button type="button" class="primary-btn" id="takeTaskPhoto" disabled style="width:100%">📷 Capturar y guardar</button></div></div>';
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error("Cámara no disponible.");
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  if(epoch!==cameraEpoch){stream.getTracks().forEach(t=>t.stop());return;}
+  cameraStream=stream;const video=$("#taskCamera");video.srcObject=stream;await video.play();
+  if(epoch!==cameraEpoch)return;
+  $("#cameraStatus").textContent="Encuadra el espacio y captura la foto.";
+  $("#takeTaskPhoto").disabled=false;
+  $("#takeTaskPhoto").onclick=async()=>{
+   const button=$("#takeTaskPhoto");if(!video.videoWidth||!video.videoHeight)return;
+   button.disabled=true;button.textContent="Guardando foto…";
+   const canvas=document.createElement("canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext("2d").drawImage(video,0,0);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.85));
+   if(!blob){button.disabled=false;button.textContent="Reintentar";return;}
+   try{
+    const path=await uploadEvidence(blob,participant,finish?"after":"before");
+    const result=await supabase.rpc(finish?"submit_task_participation":"start_task_participation",finish?{p_participant_id:participant.id,p_after_path:path}:{p_participant_id:participant.id,p_before_path:path});
+    if(result.error)throw result.error;
+    if(epoch===cameraEpoch)closeTaskModal();
+    await loadFamilyData();currentView=finish?"wall":"tasks";render();
+    toast(finish?"Foto publicada. Pendiente de revisión.":"Tarea iniciada. Cronómetro en marcha.");
+   }catch(e){toast(e.message||"No se pudo guardar la foto.");if(epoch===cameraEpoch){button.disabled=false;button.textContent="Reintentar captura";}}
+  };
+ }catch(e){if(epoch!==cameraEpoch)return;$("#cameraStatus").textContent="No se pudo abrir la cámara. Comprueba los permisos y vuelve a intentarlo.";$("#takeTaskPhoto").textContent="Cámara no disponible";}
+}
+
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -667,48 +747,7 @@ async function uploadEvidence(file, participant, stage) {
   if (upload.error) throw upload.error;
   return path;
 }
-async function completeTask(form) {
-  const participant = state.participants.find(item => item.id === form.dataset.participantId);
-  const data = new FormData(form);
-  const before = data.get("before");
-  const after = data.get("after");
-  if (!participant || participant.profile_id !== activeProfile.id || !after || !after.size) {
-    toast("Debes adjuntar la fotografía del después.");
-    return;
-  }
-  if (participant.status !== "in_progress" && (!before || !before.size)) {
-    toast("Debes adjuntar la fotografía del antes.");
-    return;
-  }
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Subiendo fotografías…";
-  try {
-    if (participant.status !== "in_progress") {
-      const beforePath = await uploadEvidence(before, participant, "before");
-      const start = await supabase.rpc("start_task_participation", {
-        p_participant_id: participant.id,
-        p_before_path: beforePath
-      });
-      if (start.error) throw start.error;
-    }
-    const afterPath = await uploadEvidence(after, participant, "after");
-    const submit = await supabase.rpc("submit_task_participation", {
-      p_participant_id: participant.id,
-      p_after_path: afterPath
-    });
-    if (submit.error) throw submit.error;
-    $("#modalRoot").innerHTML = "";
-    await loadFamilyData();
-    currentView = "tasks";
-    render();
-    toast("Evidencia enviada. La tarea espera la revisión de un adulto.");
-  } catch (error) {
-    button.disabled = false;
-    button.textContent = "Enviar evidencia →";
-    toast(error.message || "No se pudo enviar la evidencia.");
-  }
-}
+
 function openReviewModal(participantId) {
   if (!activeProfile || activeProfile.role !== "adult") return;
   const participant = state.participants.find(item => item.id === participantId);
@@ -745,21 +784,11 @@ async function reviewTask(form, decision) {
   render();
   toast(decision === "approved" ? "Tarea aprobada y publicada en el muro." : "Se solicitó una corrección.");
 }
-async function postComment(taskId, value) {
-  const text = String(value || "").trim();
-  if (!text) return;
-  const result = await supabase.from("task_comments").insert({
-    household_id: householdId,
-    task_id: taskId,
-    profile_id: activeProfile.id,
-    body: text
-  });
-  if (result.error) {
-    toast(result.error.message);
-    return;
-  }
-  await loadFamilyData();
-  render();
+async function postComment(taskId,value){
+ const body=String(value||"").trim();if(!body)return;
+ const result=await supabase.from("task_comments").insert({household_id:householdId,task_id:taskId,profile_id:activeProfile.id,body});
+ if(result.error){toast(result.error.message);return false;}
+ await loadFamilyData();render();toast("Comentario publicado.");return true;
 }
 async function toggleLike(taskId) {
   const existing = state.reactions.find(item => item.task_id === taskId && item.profile_id === activeProfile.id);
@@ -871,7 +900,7 @@ function bindEvents() {
   document.addEventListener("click", async event => {
     const closeButton = event.target.closest?.(".close-btn[data-close-modal]");
     if (closeButton || event.target.classList?.contains("modal-backdrop")) {
-      $("#modalRoot").innerHTML = "";
+      closeTaskModal();
       return;
     }
     const tab = event.target.closest("[data-auth-tab]");
@@ -893,6 +922,9 @@ function bindEvents() {
     if(approveAdmin){await setProfileApproval(approveAdmin.dataset.approveAdmin,"approve_profile",true);return;}
     const rejectProfile=event.target.closest("[data-reject-profile]");
     if(rejectProfile){if(window.confirm("¿Rechazar esta solicitud de ingreso?"))await setProfileApproval(rejectProfile.dataset.rejectProfile,"reject_profile",false);return;}
+    const favor=event.target.closest("[data-favor]");if(favor){openFavorModal(favor.dataset.favor);return;}
+    const accept=event.target.closest("[data-favor-accept]");if(accept){await respondFavor(accept.dataset.favorAccept,true);return;}
+    const reject=event.target.closest("[data-favor-reject]");if(reject){const reason=window.prompt("¿Por qué no puedes hacer el favor?");if(reason===null)return;if(!reason.trim()){toast("El motivo es obligatorio.");return;}await respondFavor(reject.dataset.favorReject,false,reason);return;}
     const evidence = event.target.closest("[data-evidence]");
     if (evidence) {
       openEvidenceModal(evidence.dataset.evidence);
@@ -929,7 +961,7 @@ function bindEvents() {
       $('[data-comment="' + focus.dataset.focusComment + '"] input')?.focus();
       return;
     }
-    const mood = event.target.closest("[data-mood]");
+    const mood = event.target.closest("button[data-mood]");
     if (mood) {
       await setMood(mood.dataset.mood);
       return;
@@ -951,7 +983,7 @@ function bindEvents() {
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && $("#modalRoot")?.childElementCount) {
-      $("#modalRoot").innerHTML = "";
+      closeTaskModal();
     }
   });
   document.addEventListener("change", event => {
@@ -972,21 +1004,22 @@ function bindEvents() {
     else if (form.id === "newTaskForm" || form.id === "adminTaskForm" || form.id === "editTaskForm") {
       event.preventDefault();
       await saveTask(form);
-    } else if (form.id === "evidenceForm") {
-      event.preventDefault();
-      await completeTask(form);
+    } else if (form.id === "favorForm") {
+      event.preventDefault();await submitFavor(form);
     } else if (form.id === "reviewForm") {
       event.preventDefault();
       const submitter = event.submitter;
       await reviewTask(form, submitter ? submitter.value : "approved");
     } else if (form.matches("[data-comment]")) {
       event.preventDefault();
-      await postComment(form.dataset.comment, new FormData(form).get("comment"));
+      const btn=form.querySelector("button");btn.disabled=true;try{if(await postComment(form.dataset.comment,new FormData(form).get("comment"))){$("form[data-comment]").filter(x=>x.dataset.comment===form.dataset.comment).forEach(x=>x.reset());}}finally{btn.disabled=false;}
     }
   });
 }
 function initializeControls() {
-  $("#notificationBtn").addEventListener("click", enableNotifications);
+  $("#notificationBtn").addEventListener("click",()=>{setView("tasks");enableNotifications();});
+  window.setInterval(tickTaskClocks,1000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
   $("#logoutBtn").addEventListener("click", async () => {
     await supabase.auth.signOut();
   });
