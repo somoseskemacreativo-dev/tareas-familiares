@@ -611,7 +611,7 @@ function taskFormHTML(id,task=null){
  const frequency=task?.frequency_unit||"once";
  const times=task?.schedule_times??[task?local.time:"18:00"];
  const flexible=times.length===0;
- const hourly=!!task?.repeat_hours||(!isEdit&&!flexible);
+ const hourly=!!task?.repeat_hours||(!flexible&&times.length===1&&(!isEdit||frequency!=="day"||Number(task?.frequency_interval||1)===1));
  const hours=task?.repeat_hours||24;
  const weekDays=frequency==="week"&&task?.schedule_days?.length?task.schedule_days:[weekdayNumber(date)];
  const monthDays=frequency==="month"&&task?.schedule_days?.length?task.schedule_days:[Number(date.slice(-2))];
