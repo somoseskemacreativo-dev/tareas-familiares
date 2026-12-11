@@ -210,3 +210,14 @@ body[data-mood="night"] .favor-row{border-color:#5b526a}
 body[data-mood="night"] .favor-row small{color:#d0c8dc}
 body[data-mood="night"] .comment-form input{background:#201e27;color:#fff;border-color:#81768f}
 body[data-mood="night"] .comment-form input::placeholder{color:#b3a9c0}
+
+/* V15 — task comments and favor reciprocity */
+.task-comment-panel{margin-top:14px;padding-top:13px;border-top:1px solid #b7afc2;min-width:0}
+.task-comment-panel>.comment-list{max-height:220px;overflow-y:auto;margin:7px 0}
+.task-comment-panel .comment{overflow-wrap:anywhere}
+.task-comment-panel .comment-form{display:flex;gap:8px;align-items:center;margin-top:8px}
+.task-comment-panel .comment-form input{min-width:0;flex:1}
+.task-mini-btn:disabled{opacity:.48;cursor:not-allowed;box-shadow:none}
+.favor-inbox .task-mini-btn{margin-left:8px}
+body[data-mood="night"] .task-comment-panel{border-color:#70667d;color:#f7f4fc}
+@media(max-width:600px){.task-comment-panel .comment-form{flex-wrap:wrap}.task-comment-panel .comment-form input{flex:1 1 160px}}
