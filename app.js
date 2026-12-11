@@ -114,7 +114,7 @@ function getTaskItems() {
     });
   }).filter(Boolean).sort((a, b) => new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
 }
-function taskTimeLabel(item){return item.flexibleTime?"Cualquier hora":fmtTime(item.dueAt);}
+function taskTimeLabel(item){return item.flexibleTime?(item.repeat_hours&&item.repeat_hours<24?"Flexible · hasta "+fmtTime(item.dueAt):"Cualquier hora"):fmtTime(item.dueAt);}
 function taskUrgency(item,now=Date.now()){
  const key=statusKey(item);
  if(key==="overdue")return 0;
@@ -608,10 +608,10 @@ function taskFormHTML(id,task=null){
  const tz=task?.schedule_timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
  const local=scheduleLocalParts(task?.dueAt,tz);
  const date=task?.schedule_start||local.date;
- const frequency=task?.frequency_unit||"once";
- const times=task?.schedule_times??[task?local.time:"18:00"];
+ const frequency=task?.frequency_unit||"day";
+ const times=task?.schedule_times??(isEdit?[local.time]:[]);
  const flexible=times.length===0;
- const hourly=!!task?.repeat_hours||(!flexible&&times.length===1&&(!isEdit||frequency!=="day"||Number(task?.frequency_interval||1)===1));
+ const multi=times.length>1;
  const hours=task?.repeat_hours||24;
  const weekDays=frequency==="week"&&task?.schedule_days?.length?task.schedule_days:[weekdayNumber(date)];
  const monthDays=frequency==="month"&&task?.schedule_days?.length?task.schedule_days:[Number(date.slice(-2))];
@@ -630,15 +630,19 @@ function taskFormHTML(id,task=null){
  (isEdit?'<div class="field full"><p class="small-muted">Actuales: '+escapeHTML(task.participants.map(p=>profileById(p.profile_id)?.full_name||"Integrante").join(", "))+'</p></div>':"")+
  '<div class="field exclusive-field hidden"><label>Responsable</label><select name="assignee">'+opts+'</select></div>'+
  '<div class="field full collaborative-field hidden"><label>Participantes (si no seleccionas, todos los aptos)</label><div class="profile-checkboxes">'+checks+'</div></div>'+
- '<div class="field"><label>Fecha inicial</label><input type="date" name="scheduleDate" value="'+escapeHTML(date)+'" required></div>'+
- '<div class="field"><label>Repetición</label><select name="frequency">'+[["once","No se repite"],["day","Diaria"],["week","Semanal"],["month","Mensual"],["year","Anual"]].map(([v,l])=>option(v,l,frequency)).join("")+'</select></div>'+
- '<input type="hidden" name="legacyInterval" value="'+(task?.frequency_interval||1)+'"><input type="hidden" name="originalFrequency" value="'+frequency+'">'+
- '<div class="field schedule-method '+(frequency==="once"||flexible?"hidden":"")+'"><label>Tipo de horario</label><select name="scheduleMethod">'+option("hourly","Repetir cada X horas",hourly?"hourly":"fixed")+option("fixed","Horarios específicos",hourly?"hourly":"fixed")+'</select></div>'+
- '<div class="field schedule-interval '+(frequency==="once"||flexible||!hourly?"hidden":"")+'"><label>Repetir cada (horas)</label><input name="repeatHours" type="number" min="1" max="24" step="1" value="'+hours+'" required><p class="small-muted">De 1 a 24 horas. 24 = una vez al día programado.</p></div>'+
- '<div class="field full schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(weekDays.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
- '<div class="field full schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(monthDays.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten en los meses más cortos.</p></div>'+
- '<div class="field full"><label>Horario</label><label class="schedule-flex"><input type="checkbox" name="flexibleTime" '+(flexible?"checked":"")+'> Cualquier hora del día</label>'+
- '<div class="schedule-hours '+(flexible?"hidden":"")+'"><p class="small-muted schedule-anchor-label hidden">Hora inicial de la repetición.</p><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div><button type="button" class="task-mini-btn" data-add-time>＋ Agregar horario</button><p class="small-muted schedule-fixed-hint">Hasta 12 horarios específicos por día.</p><p class="small-muted schedule-hourly-hint hidden">En repetición diaria continúa al día siguiente; en semanal o mensual se repite dentro de los días elegidos.</p></div><p class="small-muted">Zona horaria: '+escapeHTML(tz)+'. Sin hora fija, vence al finalizar el día.</p><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'"></div>'+
+ '<section class="schedule-simple field full" aria-label="Programación">'+
+ '<div class="field"><label for="'+id+'-date">Fecha inicial</label><input id="'+id+'-date" type="date" name="scheduleDate" value="'+escapeHTML(date)+'" required></div>'+
+ '<div class="field"><label>Horario de ejecución</label><label class="schedule-switch-row"><span>Cualquier hora del día</span><span class="schedule-switch"><input type="checkbox" role="switch" name="flexibleTime" aria-label="Cualquier hora del día" '+(flexible?"checked":"")+'><span class="schedule-switch-track" aria-hidden="true"></span></span></label></div>'+
+ '<div class="field schedule-hours '+(flexible?"hidden":"")+'"><label>Hora de ejecución</label><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div></div>'+
+ '<div class="field schedule-interval '+(frequency==="once"||multi?"hidden":"")+'"><label for="'+id+'-repeat">Repetir cada</label><div class="schedule-repeat-control"><input id="'+id+'-repeat" name="repeatHours" type="number" inputmode="numeric" min="1" max="24" step="1" value="'+hours+'" required><span>horas</span></div><p class="small-muted schedule-flex-hint '+(flexible&&hours<24?"":"hidden")+'">Sin hora fija: una ejecución por cada tramo de horas.</p></div>'+
+ '<input type="hidden" name="legacyInterval" value="'+(task?.frequency_interval||1)+'"><input type="hidden" name="originalFrequency" value="'+frequency+'"><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'">'+
+ '<details class="schedule-advanced"><summary>Más opciones'+(frequency!=="day"?' · '+({once:"Una vez",week:"Semanal",month:"Mensual",year:"Anual"}[frequency]||""):"")+'</summary>'+
+ '<div class="field"><label>Repetición por calendario</label><select name="frequency">'+[["once","No se repite"],["day","Todos los días"],["week","Días de la semana"],["month","Días del mes"],["year","Anual"]].map(([v,l])=>option(v,l,frequency)).join("")+'</select></div>'+
+ ((task?.frequency_interval||1)>1?'<p class="small-muted">Se conserva el intervalo original de '+task.frequency_interval+' períodos si no cambias la frecuencia.</p>':"")+
+ '<div class="field schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(weekDays.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
+ '<div class="field schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(monthDays.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten.</p></div>'+
+ '<label class="schedule-multi-row"><input type="checkbox" name="fixedMultiple" '+(multi?"checked":"")+'> Horarios específicos múltiples</label><button type="button" class="task-mini-btn hidden" data-add-time>＋ Agregar horario</button>'+
+ '<p class="small-muted">Zona horaria: '+escapeHTML(tz)+'</p></details></section>'+
  '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">'+escapeHTML(task?.description||"")+'</textarea></div>'+
  '<div class="field full"><label class="checkline"><input type="checkbox" name="childSafe" '+(task?(task.child_safe?"checked":""):"checked")+'> Apta para menores. No marcar si implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas.</label></div>'+
  (isEdit?'<div class="field full"><p class="small-muted">Los cambios afectan esta ejecución sin iniciar y la programación futura. Las tareas aprobadas, las evidencias y los favores activos se conservan.</p></div>':"")+
@@ -647,15 +651,15 @@ function taskFormHTML(id,task=null){
 function refreshScheduleForm(form){
  if(!form?.matches(".schedule-form"))return;
  const freq=form.elements.frequency.value,flex=form.elements.flexibleTime.checked;
- const hourly=freq!=="once"&&!flex&&form.elements.scheduleMethod.value==="hourly";
- form.querySelector(".schedule-method").classList.toggle("hidden",freq==="once"||flex);
- form.querySelector(".schedule-interval").classList.toggle("hidden",!hourly);
- form.elements.repeatHours.disabled=!hourly;
- form.querySelector(".schedule-anchor-label").classList.toggle("hidden",!hourly);
- form.querySelector(".schedule-hourly-hint").classList.toggle("hidden",!hourly);
- form.querySelector(".schedule-fixed-hint").classList.toggle("hidden",hourly);
- form.querySelector("[data-add-time]").classList.toggle("hidden",hourly);
- $$(".schedule-time-row",form).forEach((row,i)=>{row.classList.toggle("hidden",hourly&&i>0);row.querySelector("input").disabled=flex||(hourly&&i>0);row.querySelector("button").classList.toggle("hidden",hourly);});
+ const multi=!flex&&form.elements.fixedMultiple.checked;
+ const repeat=freq!=="once"&&!multi;
+ form.querySelector(".schedule-interval").classList.toggle("hidden",!repeat);
+ form.elements.repeatHours.disabled=!repeat;
+ form.elements.fixedMultiple.disabled=flex;
+ form.querySelector(".schedule-multi-row").classList.toggle("hidden",flex);
+ form.querySelector(".schedule-flex-hint").classList.toggle("hidden",!flex||!repeat||Number(form.elements.repeatHours.value)>=24);
+ form.querySelector("[data-add-time]").classList.toggle("hidden",!multi);
+ $$(".schedule-time-row",form).forEach((row,i)=>{row.classList.toggle("hidden",!multi&&i>0);row.querySelector("input").disabled=flex||(!multi&&i>0);row.querySelector("button").classList.toggle("hidden",!multi);});
  form.querySelector(".schedule-week").classList.toggle("hidden",freq!=="week");
  form.querySelector(".schedule-month").classList.toggle("hidden",freq!=="month");
  form.querySelector(".schedule-hours").classList.toggle("hidden",flex);
@@ -679,7 +683,7 @@ async function saveTask(form){
  if(!isAdmin())return;
  const data=new FormData(form),title=String(data.get("title")||"").trim();
  const frequency=String(data.get("frequency")||"once"),mode=String(data.get("assignmentMode")||"automatic"),flex=data.get("flexibleTime")==="on";
- const hourly=!flex&&frequency!=="once"&&data.get("scheduleMethod")==="hourly";
+ const hourly=frequency!=="once"&&(flex||data.get("fixedMultiple")!=="on");
  const repeatHours=hourly?Number(data.get("repeatHours")):null;
  if(hourly&&(!Number.isInteger(repeatHours)||repeatHours<1||repeatHours>24)){toast("La repetición debe ser de 1 a 24 horas.");return;}
  const times=flex?[]:[...new Set(data.getAll("scheduleTime").map(String).filter(Boolean))].sort();
