@@ -236,7 +236,7 @@ async function bootstrapApp() {
     const householdResult=await supabase.from("households").select("id,name").eq("id",householdId).single();
     if(householdResult.error) throw householdResult.error;
     householdName=householdResult.data.name||"Nuestro hogar";
-    await loadFamilyData();showAppShell();applyMood();updateHeader();setupRealtime();render();checkReminders();preparePush();
+    await loadFamilyData();showAppShell();applyMood();updateHeader();setupRealtime();render();checkReminders();preparePush();consumePushLink();
     if(reminderTimer)window.clearInterval(reminderTimer);
     reminderTimer=window.setInterval(checkReminders,60000);
   } catch(error) {
@@ -1007,7 +1007,7 @@ function bindEvents() {
     if(rejectProfile){if(window.confirm("¿Rechazar esta solicitud de ingreso?"))await setProfileApproval(rejectProfile.dataset.rejectProfile,"reject_profile",false);return;}
     const cancel=event.target.closest("[data-favor-cancel]");if(cancel){cancel.disabled=true;try{await cancelFavor(cancel.dataset.favorCancel);}finally{cancel.disabled=false;}return;}
     const give=event.target.closest("[data-return-favor]");if(give){give.disabled=true;try{await returnFavor(give.dataset.returnFavor,give.dataset.returnParticipant);}finally{give.disabled=false;}return;}
-    const commentTask=event.target.closest("[data-comment-task]");if(commentTask){taskFilter="all";setView("tasks");const card=$$("[data-task-id]").find(x=>x.dataset.taskId===commentTask.dataset.commentTask);if(card){card.scrollIntoView({block:"center"});card.querySelector("input[name=comment]")?.focus();}return;}
+    const commentTask=event.target.closest("[data-comment-task]");if(commentTask){openNotificationTask(commentTask.dataset.commentTask);return;}
     const favor=event.target.closest("[data-favor]");if(favor){openFavorModal(favor.dataset.favor);return;}
     const accept=event.target.closest("[data-favor-accept]");if(accept){await respondFavor(accept.dataset.favorAccept,true);return;}
     const reject=event.target.closest("[data-favor-reject]");if(reject){const reason=window.prompt("¿Por qué no puedes hacer el favor?");if(reason===null)return;if(!reason.trim()){toast("El motivo es obligatorio.");return;}await respondFavor(reject.dataset.favorReject,false,reason);return;}
@@ -1105,7 +1105,24 @@ function bindEvents() {
     }
   });
 }
+function openNotificationTask(taskId){
+ if(!activeProfile)return;
+ taskFilter="all";setView("tasks");
+ if(typeof taskId==="string"&&/^[0-9a-f-]{36}$/i.test(taskId)){
+  const card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);
+  if(card){card.scrollIntoView({block:"center",behavior:"smooth"});card.querySelector("input[name=comment]")?.focus({preventScroll:true});}
+ }
+}
+function consumePushLink(){
+ const u=new URL(location.href);
+ if(u.searchParams.get("view")!=="tasks"||!activeProfile)return;
+ const task=u.searchParams.get("task");
+ u.searchParams.delete("view");u.searchParams.delete("task");history.replaceState(null,"",u.href);
+ openNotificationTask(task);
+}
+
 function initializeControls() {
+  navigator.serviceWorker?.addEventListener("message",event=>{if(event.data?.type==="family-notification"&&activeProfile){openNotificationTask(event.data.data?.task_id);scheduleRefresh();}});
   $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if(!pushActive)enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
   window.setInterval(tickTaskClocks,1000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
