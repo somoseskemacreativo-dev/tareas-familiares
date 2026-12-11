@@ -367,6 +367,30 @@ function renderHome() {
       '<div class="empty-state"><div class="emoji">🌿</div><strong>¡Todo tranquilo por ahora!</strong><p>No hay tareas pendientes para hoy.</p></div>') +
     '</section><section class="card balance-card"><div class="section-head"><div><h2>Equilibrio familiar <span class="title-sticker">🌈</span></h2><p>Distribución de esfuerzo esta semana</p></div></div><div class="member-list">' + memberRows + '</div><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria. Las tareas no aptas para Victoria solo se asignan a adultos.</div></section></div>';
 }
+function openFavorDebt(){
+ const all=state.favors||[];
+ return all.find(f=>f.requester_profile_id===activeProfile.id&&!f.reciprocal_of&&["pending","accepted","completed"].includes(f.status)&&!all.some(x=>x.reciprocal_of===f.id&&x.status==="completed"));
+}
+function activeFavorFor(id){
+ return (state.favors||[]).find(f=>f.task_participant_id===id&&["pending","accepted","completed"].includes(f.status));
+}
+function taskCommentPanel(item){
+ const comments=state.comments.filter(x=>x.task_id===item.id);
+ return '<div class="task-comment-panel"><strong>💬 '+comments.length+' '+(comments.length===1?"comentario":"comentarios")+'</strong><div class="comment-list">'+comments.map(x=>'<div class="comment"><strong>'+escapeHTML(profileById(x.profile_id)?.full_name||"Integrante")+'</strong> · '+escapeHTML(x.body)+'</div>').join("")+'</div><form class="comment-form" data-comment="'+item.id+'"><input name="comment" aria-label="Comentario sobre la tarea" placeholder="Escribe un comentario…" maxlength="500" required><button type="submit">Publicar</button></form></div>';
+}
+async function cancelFavor(id){
+ if(!window.confirm("¿Cancelar la solicitud de favor?"))return;
+ const r=await supabase.rpc("cancel_family_favor",{p_favor:id});
+ if(r.error){toast(r.error.message);return;}
+ await loadFamilyData();render();toast("Solicitud cancelada. Puedes pedir otro favor.");
+}
+async function returnFavor(original,participant){
+ if(!window.confirm("¿Realizar esta tarea para devolver el favor?"))return;
+ const r=await supabase.rpc("return_family_favor",{p_original:original,p_participant:participant});
+ if(r.error){toast(r.error.message);return;}
+ await loadFamilyData();taskFilter="mine";render();toast("Tarea asignada a ti. Completa y consigue su aprobación para saldar el favor.");
+}
+
 function taskCard(item) {
   const area = AREAS[item.area] || AREAS.general;
   const key = statusKey(item);
@@ -377,8 +401,10 @@ function taskCard(item) {
     return '<span class="assignee">' + memberAvatar(participant.profile_id) + ' ' + escapeHTML(name) + ' · ' + status + '</span>';
   }).join("");
   const mine = item.myParticipant;
+  const debt=openFavorDebt();
+  const pending=mine&&activeFavorFor(mine.id)?.status==="pending";
   let actions = "";
-  if (mine && ["assigned", "needs_changes", "in_progress"].includes(mine.status)) {
+  if (mine && !pending && ["assigned", "needs_changes", "in_progress"].includes(mine.status)) {
     actions += '<button class="task-mini-btn done" data-evidence="' + mine.id + '">' + (mine.status === "in_progress" ? "Terminé la tarea" : "Iniciar tarea") + '</button>';
   } else if (mine && mine.status === "submitted") {
     actions += '<span class="pill submitted">En revisión del adulto</span>';
@@ -387,9 +413,19 @@ function taskCard(item) {
   }
   if(mine?.status==="in_progress") actions += '<span class="task-clock" data-started="'+escapeHTML(mine.started_at||"")+'">00:00:00</span>';
   if(mine?.status==="assigned"){
-    const favor=(state.favors||[]).find(f=>f.task_participant_id===mine.id);
-    if(!favor)actions+='<button type="button" class="task-mini-btn" data-favor="'+mine.id+'">Pedir favor</button>';
-    else if(favor.status==="pending")actions+='<span class="pill pending">Favor pendiente</span>';
+    const favor=activeFavorFor(mine.id);
+    if(favor?.status==="pending"&&favor.requester_profile_id===activeProfile.id){
+      actions+='<span class="pill pending">Favor pendiente</span><button type="button" class="task-mini-btn" data-favor-cancel="'+favor.id+'">Cancelar favor</button>';
+    } else if(!favor){
+      actions+=debt?'<button type="button" class="task-mini-btn" disabled title="Devuelve el favor anterior para desbloquear">Pedir favor · bloqueado</button>':'<button type="button" class="task-mini-btn" data-favor="'+mine.id+'">Pedir favor</button>';
+    }
+  }
+  if(taskFilter==="all"&&debt&&!mine&&(activeProfile.role!=="child"||item.child_safe)){
+    const returnInProgress=(state.favors||[]).some(f=>f.reciprocal_of===debt.id&&["pending","accepted","completed"].includes(f.status));
+    const target=item.participants.find(p=>p.profile_id===debt.recipient_profile_id&&p.status==="assigned"&&p.id!==debt.task_participant_id&&!activeFavorFor(p.id));
+    if(target&&!returnInProgress){
+      actions+=debt.status==="completed"?'<button type="button" class="task-mini-btn done" data-return-favor="'+debt.id+'" data-return-participant="'+target.id+'">Devolver el favor</button>':'<button type="button" class="task-mini-btn" disabled title="Disponible cuando se apruebe el favor original">Devolver el favor</button>';
+    }
   }
   if (activeProfile.role === "adult") {
     item.participants.filter(canReview).forEach(participant => {
@@ -401,36 +437,35 @@ function taskCard(item) {
     actions += '<button class="task-mini-btn" data-delete-task="' + item.id + '">Archivar</button>';
   }
   const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
-  return '<article class="task-card"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
+  return '<article class="task-card" data-task-id="'+item.id+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
     '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span></div>' +
     '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
     '<div class="participant-list">' + people + '</div>' +
-    (actions ? '<div class="task-card-bottom">' + actions + '</div>' : "") +
+    (actions ? '<div class="task-card-bottom">' + actions + '</div>' : "") + taskCommentPanel(item) +
     '</div></article>';
 }
 function favorInbox(){
  const all=(state.favors||[]).filter(f=>f.requester_profile_id===activeProfile.id||f.recipient_profile_id===activeProfile.id);
  const incoming=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending");
  const outgoing=all.filter(f=>f.requester_profile_id===activeProfile.id).slice(0,8);
- const debts=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="completed"&&!f.reciprocal_of&&!all.some(x=>x.reciprocal_of===f.id&&["pending","accepted","completed"].includes(x.status)));
- const notifications=(state.notifications||[]).filter(n=>n.kind==="favor").slice(0,8);
+ const debt=openFavorDebt();
+ const notifications=(state.notifications||[]).filter(n=>["favor","comment"].includes(n.kind)).slice(0,12);
  if(!all.length&&!notifications.length)return "";
  return '<section class="card favor-inbox"><h2>🤝 Favores familiares</h2>'+
  incoming.map(f=>'<div class="favor-row"><div><strong>'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+'</strong><p>'+escapeHTML(f.task_title||"Tarea")+'</p></div><div><button type="button" class="task-mini-btn done" data-favor-accept="'+f.id+'">Aceptar</button> <button type="button" class="task-mini-btn" data-favor-reject="'+f.id+'">Rechazar</button></div></div>').join("")+
- outgoing.map(f=>'<p>'+escapeHTML(f.task_title||"Tarea")+' · '+escapeHTML(profileById(f.recipient_profile_id)?.full_name||"Integrante")+' · '+({pending:"Pendiente",accepted:"Aceptado",rejected:"Rechazado",completed:"Realizado",cancelled:"Cancelado"}[f.status]||f.status)+(f.response_reason?" — "+escapeHTML(f.response_reason):"")+'</p>').join("")+
- debts.map(f=>'<p>Favor de vuelta disponible con '+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' (elige una tarea asignada a ti y pulsa Pedir favor).</p>').join("")+(notifications.length?'<hr class="soft"><h3>Notificaciones recientes</h3>'+notifications.map(n=>'<p><strong>'+escapeHTML(n.title)+'</strong> · '+escapeHTML(n.body)+'</p>').join(""):"")+'</section>';
+ outgoing.map(f=>'<p>'+escapeHTML(f.task_title||"Tarea")+' · '+escapeHTML(profileById(f.recipient_profile_id)?.full_name||"Integrante")+' · '+({pending:"Pendiente",accepted:"Aceptado",rejected:"Rechazado",completed:"Realizado",cancelled:"Cancelado"}[f.status]||f.status)+(f.response_reason?" — "+escapeHTML(f.response_reason):"")+(f.status==="pending"?'<button type="button" class="task-mini-btn" data-favor-cancel="'+f.id+'">Cancelar</button>':"")+'</p>').join("")+
+ (debt?'<p><strong>Pedir favor bloqueado.</strong> '+(debt.status==="pending"?"Puedes cancelar la solicitud antes de que la acepten.":'Debes devolver el favor a '+escapeHTML(profileById(debt.recipient_profile_id)?.full_name||"Integrante")+' desde Todas las tareas. Se desbloquea al aprobarse la devolución.')+'</p>':"")+(notifications.length?'<hr class="soft"><h3>Notificaciones recientes</h3>'+notifications.map(n=>'<p><strong>'+escapeHTML(n.title)+'</strong> · '+escapeHTML(n.body)+(n.kind==="comment"&&n.payload?.task_id?'<button type="button" class="task-mini-btn" data-comment-task="'+escapeHTML(n.payload.task_id)+'">Ver tarea</button>':"")+'</p>').join(""):"")+'</section>';
 }
 function openFavorModal(id){
+ if(openFavorDebt()){toast("Devuelve el favor anterior antes de pedir otro.");return;}
  const p=state.participants.find(x=>x.id===id);
  if(!p||p.profile_id!==activeProfile.id||p.status!=="assigned")return;
  const item=getTaskItems().find(x=>x.occurrenceId===p.occurrence_id);if(!item)return;
  const choices=state.profiles.filter(x=>x.id!==activeProfile.id&&(x.role!=="child"||item.child_safe)&&!item.participants.some(t=>t.profile_id===x.id));
  if(!choices.length){toast("No hay otro integrante disponible para esta tarea.");return;}
- const all=state.favors||[];
- const debts=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="completed"&&!f.reciprocal_of&&choices.some(x=>x.id===f.requester_profile_id)&&!all.some(x=>x.reciprocal_of===f.id&&["pending","accepted","completed"].includes(x.status)));
- $("#modalRoot").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Pedir favor</h2><button type="button" class="close-btn" data-close-modal>×</button></div><p>'+escapeHTML(item.title)+'</p><form id="favorForm" data-id="'+id+'"><div class="field"><label>¿A quién?</label><select name="recipient" required>'+choices.map(x=>'<option value="'+x.id+'">'+escapeHTML(x.full_name)+'</option>').join("")+debts.map(f=>'<option value="'+f.requester_profile_id+'|'+f.id+'">'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' · devolver favor</option>').join("")+'</select></div><p class="small-muted">La solicitud solo afecta esta ocasión. No podrás iniciar la tarea mientras esperas respuesta.</p><button type="submit" class="primary-btn">Enviar solicitud</button></form></div></div>';
+ $("#modalRoot").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>Pedir favor</h2><button type="button" class="close-btn" data-close-modal>×</button></div><p>'+escapeHTML(item.title)+'</p><form id="favorForm" data-id="'+id+'"><div class="field"><label>¿A quién?</label><select name="recipient" required>'+choices.map(x=>'<option value="'+x.id+'">'+escapeHTML(x.full_name)+'</option>').join("")+'</select></div><p class="small-muted">La solicitud solo afecta esta ocasión. No podrás iniciar la tarea mientras esperas respuesta.</p><button type="submit" class="primary-btn">Enviar solicitud</button></form></div></div>';
 }
 async function submitFavor(form){
  const [recipient,reciprocal]=String(new FormData(form).get("recipient")||"").split("|");
@@ -454,7 +489,7 @@ function renderTasks() {
   });
   return heading("ORGANIZACIÓN", "Mis tareas", "Consulta responsables, fechas y evidencias.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
     favorInbox() + '<div class="filter-row">' +
-    [["all", "Todas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
+    [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
     '</div><div class="task-list">' + (filtered.length ? filtered.map(taskCard).join("") : '<div class="empty-state"><div class="emoji">🧹</div><strong>No hay tareas en esta vista</strong><p>Cuando haya nuevas actividades, aparecerán aquí.</p></div>') + '</div>';
 }
 function renderWall() {
@@ -926,6 +961,9 @@ function bindEvents() {
     if(approveAdmin){await setProfileApproval(approveAdmin.dataset.approveAdmin,"approve_profile",true);return;}
     const rejectProfile=event.target.closest("[data-reject-profile]");
     if(rejectProfile){if(window.confirm("¿Rechazar esta solicitud de ingreso?"))await setProfileApproval(rejectProfile.dataset.rejectProfile,"reject_profile",false);return;}
+    const cancel=event.target.closest("[data-favor-cancel]");if(cancel){cancel.disabled=true;try{await cancelFavor(cancel.dataset.favorCancel);}finally{cancel.disabled=false;}return;}
+    const give=event.target.closest("[data-return-favor]");if(give){give.disabled=true;try{await returnFavor(give.dataset.returnFavor,give.dataset.returnParticipant);}finally{give.disabled=false;}return;}
+    const commentTask=event.target.closest("[data-comment-task]");if(commentTask){taskFilter="all";setView("tasks");const card=$$("[data-task-id]").find(x=>x.dataset.taskId===commentTask.dataset.commentTask);if(card){card.scrollIntoView({block:"center"});card.querySelector("input[name=comment]")?.focus();}return;}
     const favor=event.target.closest("[data-favor]");if(favor){openFavorModal(favor.dataset.favor);return;}
     const accept=event.target.closest("[data-favor-accept]");if(accept){await respondFavor(accept.dataset.favorAccept,true);return;}
     const reject=event.target.closest("[data-favor-reject]");if(reject){const reason=window.prompt("¿Por qué no puedes hacer el favor?");if(reason===null)return;if(!reason.trim()){toast("El motivo es obligatorio.");return;}await respondFavor(reject.dataset.favorReject,false,reason);return;}
