@@ -246,6 +246,7 @@ async function bootstrapApp() {
 }
 function showSignedOut() {
   closeTaskModal();
+  $("#viewRoot").innerHTML="";state.favors=[];state.notifications=[];
   if (realtimeChannel) {
     supabase.removeChannel(realtimeChannel);
     realtimeChannel = null;
@@ -310,7 +311,7 @@ function scheduleRefresh() {
 }
 function updateHeader() {
   $("#activeUserName").textContent = activeProfile.full_name;
-  const n=(state.favors||[]).filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending").length;
+  const n=Math.max((state.favors||[]).filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending").length,(state.notifications||[]).filter(n=>!n.read_at).length);
   $("#notificationBtn").textContent=n?"🔔 "+n:"♢";
   $("#userAvatar").textContent = initials(activeProfile.full_name);
   $("#userAvatar").style.background = profileSoft(activeProfile.id);
@@ -325,12 +326,12 @@ function applyMood() {
 function render() {
   if (!activeProfile) return;
   const root = $("#viewRoot");
-  const drafts=new Map($("form[data-comment]",root).map(f=>[f.dataset.comment,f.elements.comment.value]));
+  const drafts=new Map($$("form[data-comment]",root).map(f=>[f.dataset.comment,f.elements.comment.value]));
   const focused=document.activeElement?.closest?.("form[data-comment]")?.dataset.comment;
   const viewFunctions = { home: renderHome, tasks: renderTasks, wall: renderWall, calendar: renderCalendar, stats: renderStats, admin: renderAdmin, settings: renderSettings };
   if (currentView === "admin" && !isAdmin()) currentView = "home";
   root.innerHTML = (viewFunctions[currentView] || renderHome)();
-  $("form[data-comment]",root).forEach(f=>{if(drafts.has(f.dataset.comment))f.elements.comment.value=drafts.get(f.dataset.comment);if(f.dataset.comment===focused)f.elements.comment.focus();});tickTaskClocks();
+  $$("form[data-comment]",root).forEach(f=>{if(drafts.has(f.dataset.comment))f.elements.comment.value=drafts.get(f.dataset.comment);if(f.dataset.comment===focused)f.elements.comment.focus();});tickTaskClocks();
   $$("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === currentView));
   updateHeader();
 }
@@ -414,11 +415,12 @@ function favorInbox(){
  const incoming=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending");
  const outgoing=all.filter(f=>f.requester_profile_id===activeProfile.id).slice(0,8);
  const debts=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="completed"&&!f.reciprocal_of&&!all.some(x=>x.reciprocal_of===f.id&&["pending","accepted","completed"].includes(x.status)));
- if(!all.length)return "";
+ const notifications=(state.notifications||[]).filter(n=>n.kind==="favor").slice(0,8);
+ if(!all.length&&!notifications.length)return "";
  return '<section class="card favor-inbox"><h2>🤝 Favores familiares</h2>'+
  incoming.map(f=>'<div class="favor-row"><div><strong>'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+'</strong><p>'+escapeHTML(f.task_title||"Tarea")+'</p></div><div><button type="button" class="task-mini-btn done" data-favor-accept="'+f.id+'">Aceptar</button> <button type="button" class="task-mini-btn" data-favor-reject="'+f.id+'">Rechazar</button></div></div>').join("")+
  outgoing.map(f=>'<p>'+escapeHTML(f.task_title||"Tarea")+' · '+escapeHTML(profileById(f.recipient_profile_id)?.full_name||"Integrante")+' · '+({pending:"Pendiente",accepted:"Aceptado",rejected:"Rechazado",completed:"Realizado",cancelled:"Cancelado"}[f.status]||f.status)+(f.response_reason?" — "+escapeHTML(f.response_reason):"")+'</p>').join("")+
- debts.map(f=>'<p>Favor de vuelta disponible con '+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' (elige una tarea asignada a ti y pulsa Pedir favor).</p>').join("")+'</section>';
+ debts.map(f=>'<p>Favor de vuelta disponible con '+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+' (elige una tarea asignada a ti y pulsa Pedir favor).</p>').join("")+(notifications.length?'<hr class="soft"><h3>Notificaciones recientes</h3>'+notifications.map(n=>'<p><strong>'+escapeHTML(n.title)+'</strong> · '+escapeHTML(n.body)+'</p>').join(""):"")+'</section>';
 }
 function openFavorModal(id){
  const p=state.participants.find(x=>x.id===id);
@@ -741,8 +743,10 @@ function compressImage(file) {
   });
 }
 async function uploadEvidence(file, participant, stage) {
+  const owner=activeProfile?.id,home=householdId;
   const blob = await compressImage(file);
-  const path = householdId + "/" + activeProfile.id + "/" + participant.id + "/" + stage + "-" + Date.now() + ".jpg";
+  if(!owner||activeProfile?.id!==owner||householdId!==home)throw Error("La sesión cambió. Vuelve a iniciar la captura.");
+  const path = home + "/" + owner + "/" + participant.id + "/" + stage + "-" + Date.now() + ".jpg";
   const upload = await supabase.storage.from(EVIDENCE_BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (upload.error) throw upload.error;
   return path;
@@ -1012,12 +1016,12 @@ function bindEvents() {
       await reviewTask(form, submitter ? submitter.value : "approved");
     } else if (form.matches("[data-comment]")) {
       event.preventDefault();
-      const btn=form.querySelector("button");btn.disabled=true;try{if(await postComment(form.dataset.comment,new FormData(form).get("comment"))){$("form[data-comment]").filter(x=>x.dataset.comment===form.dataset.comment).forEach(x=>x.reset());}}finally{btn.disabled=false;}
+      const btn=form.querySelector("button");btn.disabled=true;try{if(await postComment(form.dataset.comment,new FormData(form).get("comment"))){$$("form[data-comment]").filter(x=>x.dataset.comment===form.dataset.comment).forEach(x=>x.reset());}}finally{btn.disabled=false;}
     }
   });
 }
 function initializeControls() {
-  $("#notificationBtn").addEventListener("click",()=>{setView("tasks");enableNotifications();});
+  $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if("Notification" in window&&Notification.permission==="default")enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
   window.setInterval(tickTaskClocks,1000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
   $("#logoutBtn").addEventListener("click", async () => {
