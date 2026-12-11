@@ -246,3 +246,12 @@ body[data-mood="night"] .schedule-day:not(:has(input:checked)){background:#201e2
 body[data-mood="night"] .schedule-form .schedule-flex{color:#f7f4fc}
 body[data-mood="night"] .schedule-form input[type="date"],body[data-mood="night"] .schedule-form input[type="time"]{color-scheme:dark}
 @media(max-width:600px){.schedule-day-grid{gap:4px}.schedule-day{font-size:10px;min-height:44px}.schedule-time-row{gap:6px}}
+
+/* V17 — overdue tasks remain distinct in every theme */
+.task-card.task-overdue{background:#fff0f1;border-color:#b3253d;box-shadow:5px 5px 0 #8b2538}
+.task-card.task-overdue .task-card-title>strong{color:#8b2034}
+.task-card.task-overdue .pill.overdue,.pill.overdue{background:#b3253d!important;color:#fff!important;border-color:#7c1d30!important;font-weight:800}
+body[data-mood="night"] .task-card.task-overdue{background:#39232d;border-color:#f27b91;box-shadow:5px 5px 0 #8b2538}
+body[data-mood="night"] .task-card.task-overdue .task-card-title>strong{color:#ffd1d9}
+body[data-mood="night"] .task-card.task-overdue .task-details{color:#f1c9d3}
+.schedule-anchor-label,.schedule-hourly-hint,.schedule-fixed-hint{margin:5px 0 9px}
