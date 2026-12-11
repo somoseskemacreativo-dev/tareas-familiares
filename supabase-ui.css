@@ -221,3 +221,28 @@ body[data-mood="night"] .comment-form input::placeholder{color:#b3a9c0}
 .favor-inbox .task-mini-btn{margin-left:8px}
 body[data-mood="night"] .task-comment-panel{border-color:#70667d;color:#f7f4fc}
 @media(max-width:600px){.task-comment-panel .comment-form{flex-wrap:wrap}.task-comment-panel .comment-form input{flex:1 1 160px}}
+
+/* V16 — priority and configurable task schedules */
+.task-priority{display:inline-flex;align-items:center;padding:4px 8px;border-radius:8px;border:1px solid #777080;color:#282333;font-weight:700;font-size:11px;white-space:nowrap}
+.task-priority.priority-1{background:#f9d8df;color:#752238;border-color:#b05b70}
+.task-priority.priority-2{background:#e7e2f2;color:#3b314d}
+.task-priority.priority-3{background:#d9eee2;color:#22523c;border-color:#6b987c}
+.task-edit-audit{font-size:12px;font-weight:600;color:#60566c;overflow-wrap:anywhere;margin:8px 0}
+.schedule-form .schedule-flex{display:flex;align-items:center;gap:10px;min-height:42px;color:inherit;font-weight:700}
+.schedule-form .schedule-flex input,.schedule-form .schedule-day input{width:20px;height:20px;min-height:20px;accent-color:#8a69da;flex:0 0 auto}
+.schedule-time-list{display:grid;gap:8px;margin-bottom:10px}
+.schedule-time-row{display:flex;gap:8px;align-items:center}
+.schedule-time-row input{flex:1;min-width:0}
+.schedule-time-row button{min-height:40px;min-width:40px;font-size:18px}
+.schedule-day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:8px 0}
+.schedule-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 3px;min-height:48px;border:1.5px solid #8a8294;border-radius:9px;color:#282333;background:#fff;font-size:11px;cursor:pointer}
+.schedule-day:has(input:checked){background:#cef087;border-color:#1d1b22;color:#1d1b22;font-weight:800}
+.schedule-day input{margin:0}
+.schedule-form .hidden{display:none!important}
+.schedule-form .small-muted{line-height:1.5}
+.schedule-form input[type="date"],.schedule-form input[type="time"]{max-width:100%;box-sizing:border-box}
+body[data-mood="night"] .task-edit-audit{color:#d5cbea}
+body[data-mood="night"] .schedule-day:not(:has(input:checked)){background:#201e27;color:#f7f4fc;border-color:#81768f}
+body[data-mood="night"] .schedule-form .schedule-flex{color:#f7f4fc}
+body[data-mood="night"] .schedule-form input[type="date"],body[data-mood="night"] .schedule-form input[type="time"]{color-scheme:dark}
+@media(max-width:600px){.schedule-day-grid{gap:4px}.schedule-day{font-size:10px;min-height:44px}.schedule-time-row{gap:6px}}
