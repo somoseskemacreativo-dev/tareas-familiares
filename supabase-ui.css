@@ -195,3 +195,18 @@ body[data-mood="night"] .hero-tag,
 body[data-mood="night"] .hero-chips span {
   color: #282333;
 }
+
+/* Camera lifecycle and family favors */
+.task-clock{display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.04em;padding:7px 10px;border:1.5px solid #1d1b22;border-radius:10px;background:#fff0c9;color:#292631}
+.favor-inbox{margin:0 0 16px;line-height:1.55}
+.favor-inbox h2{margin:0 0 10px}
+.favor-inbox p{font-size:13px;overflow-wrap:anywhere}
+.favor-row{flex-wrap:wrap}
+.favor-row>div:last-child{display:flex;gap:8px;flex-wrap:wrap}
+#cameraStatus{font-size:13px;margin:10px 0}
+#takeTaskPhoto:disabled{opacity:.65;cursor:not-allowed}
+body[data-mood="night"] .favor-inbox{background:#292631;color:#f7f4fc}
+body[data-mood="night"] .favor-row{border-color:#5b526a}
+body[data-mood="night"] .favor-row small{color:#d0c8dc}
+body[data-mood="night"] .comment-form input{background:#201e27;color:#fff;border-color:#81768f}
+body[data-mood="night"] .comment-form input::placeholder{color:#b3a9c0}
