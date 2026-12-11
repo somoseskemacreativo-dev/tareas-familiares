@@ -125,8 +125,9 @@ function taskUrgency(item,now=Date.now()){
  return d&&d.toDateString()===new Date(now).toDateString()?2:3;
 }
 function compareTaskPriority(a,b){
- return taskUrgency(a)-taskUrgency(b)||Number(a.priority||2)-Number(b.priority||2)||(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.title).localeCompare(String(b.title),"es");
+ return (Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||Number(a.priority||2)-Number(b.priority||2)||String(a.title).localeCompare(String(b.title),"es");
 }
+function isTaskLate(item){return !!item.dueAt&&Date.parse(item.dueAt)<Date.now()&&!["approved","submitted","cancelled","skipped"].includes(item.status);}
 function statusKey(item) {
   if (item.status === "approved") return "completed";
   if (item.status === "submitted") return "submitted";
@@ -453,11 +454,11 @@ function taskCard(item) {
     if(["pending","overdue"].includes(key)) actions += '<button class="task-mini-btn" data-edit-task="' + item.id + '" data-occurrence="' + item.occurrenceId + '">Editar</button>';
     actions += '<button class="task-mini-btn" data-delete-task="' + item.id + '">Archivar</button>';
   }
-  const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
+  const recurrence = item.repeat_hours ? "Cada "+item.repeat_hours+(item.repeat_hours===1?" hora":" horas") : item.frequency_unit === "once" ? "Una vez" : "Recurrente";
   const priorityLabel=({1:"Alta",2:"Normal",3:"Baja"})[item.priority||2];
   const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by&&key!=="completed"?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
-  return '<article class="task-card" data-task-id="'+item.id+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
-    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span><span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
+  return '<article class="task-card'+(isTaskLate(item)?" task-overdue":"")+'" data-task-id="'+item.id+'" data-due-at="'+escapeHTML(item.dueAt||"")+'" data-occ-status="'+escapeHTML(item.status)+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
+    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span>' + (isTaskLate(item)&&key!=="overdue"?'<span class="pill overdue">Vencida</span>':"") + '<span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
     '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + taskTimeLabel(item) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
@@ -507,7 +508,7 @@ function renderTasks() {
     if(taskFilter==="pending")return key!=="submitted";
     return true;
   }).sort(taskFilter==="completed"?(a,b)=>new Date(b.dueAt||0)-new Date(a.dueAt||0):compareTaskPriority);
-  return heading("ORGANIZACIÓN", "Mis tareas", "Ordenadas por urgencia y prioridad. Las aprobadas se conservan en su pestaña.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
+  return heading("ORGANIZACIÓN", "Mis tareas", "Ordenadas por fecha y hora. Las vencidas se destacan en rojo. Las aprobadas se conservan en su pestaña.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
     favorInbox() + '<div class="filter-row">' +
     [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Historial · Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
     '</div><div class="task-list">' + (filtered.length ? filtered.map(taskCard).join("") : '<div class="empty-state"><div class="emoji">🧹</div><strong>No hay tareas en esta vista</strong><p>Cuando haya nuevas actividades, aparecerán aquí.</p></div>') + '</div>';
@@ -610,6 +611,8 @@ function taskFormHTML(id,task=null){
  const frequency=task?.frequency_unit||"once";
  const times=task?.schedule_times??[task?local.time:"18:00"];
  const flexible=times.length===0;
+ const hourly=!!task?.repeat_hours||(!isEdit&&!flexible);
+ const hours=task?.repeat_hours||24;
  const weekDays=frequency==="week"&&task?.schedule_days?.length?task.schedule_days:[weekdayNumber(date)];
  const monthDays=frequency==="month"&&task?.schedule_days?.length?task.schedule_days:[Number(date.slice(-2))];
  const selected=task?.participants?.map(p=>p.profile_id)||[];
@@ -629,11 +632,13 @@ function taskFormHTML(id,task=null){
  '<div class="field full collaborative-field hidden"><label>Participantes (si no seleccionas, todos los aptos)</label><div class="profile-checkboxes">'+checks+'</div></div>'+
  '<div class="field"><label>Fecha inicial</label><input type="date" name="scheduleDate" value="'+escapeHTML(date)+'" required></div>'+
  '<div class="field"><label>Repetición</label><select name="frequency">'+[["once","No se repite"],["day","Diaria"],["week","Semanal"],["month","Mensual"],["year","Anual"]].map(([v,l])=>option(v,l,frequency)).join("")+'</select></div>'+
- '<div class="field schedule-interval '+(frequency==="once"?"hidden":"")+'"><label>Repetir cada (intervalo)</label><input name="frequencyInterval" type="number" min="1" max="365" value="'+(task?.frequency_interval||1)+'" required><p class="small-muted">Ej.: 1 = cada período; 2 = cada dos.</p></div>'+
+ '<input type="hidden" name="legacyInterval" value="'+(task?.frequency_interval||1)+'"><input type="hidden" name="originalFrequency" value="'+frequency+'">'+
+ '<div class="field schedule-method '+(frequency==="once"||flexible?"hidden":"")+'"><label>Tipo de horario</label><select name="scheduleMethod">'+option("hourly","Repetir cada X horas",hourly?"hourly":"fixed")+option("fixed","Horarios específicos",hourly?"hourly":"fixed")+'</select></div>'+
+ '<div class="field schedule-interval '+(frequency==="once"||flexible||!hourly?"hidden":"")+'"><label>Repetir cada (horas)</label><input name="repeatHours" type="number" min="1" max="24" step="1" value="'+hours+'" required><p class="small-muted">De 1 a 24 horas. 24 = una vez al día programado.</p></div>'+
  '<div class="field full schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(weekDays.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
  '<div class="field full schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(monthDays.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten en los meses más cortos.</p></div>'+
  '<div class="field full"><label>Horario</label><label class="schedule-flex"><input type="checkbox" name="flexibleTime" '+(flexible?"checked":"")+'> Cualquier hora del día</label>'+
- '<div class="schedule-hours '+(flexible?"hidden":"")+'"><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div><button type="button" class="task-mini-btn" data-add-time>＋ Agregar horario</button><p class="small-muted">Hasta 12 horarios por día. Cada uno es una ejecución independiente.</p></div><p class="small-muted">Zona horaria: '+escapeHTML(tz)+'. Sin hora fija, vence al finalizar el día.</p><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'"></div>'+
+ '<div class="schedule-hours '+(flexible?"hidden":"")+'"><p class="small-muted schedule-anchor-label hidden">Hora inicial de la repetición.</p><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div><button type="button" class="task-mini-btn" data-add-time>＋ Agregar horario</button><p class="small-muted schedule-fixed-hint">Hasta 12 horarios específicos por día.</p><p class="small-muted schedule-hourly-hint hidden">En repetición diaria continúa al día siguiente; en semanal o mensual se repite dentro de los días elegidos.</p></div><p class="small-muted">Zona horaria: '+escapeHTML(tz)+'. Sin hora fija, vence al finalizar el día.</p><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'"></div>'+
  '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">'+escapeHTML(task?.description||"")+'</textarea></div>'+
  '<div class="field full"><label class="checkline"><input type="checkbox" name="childSafe" '+(task?(task.child_safe?"checked":""):"checked")+'> Apta para menores. No marcar si implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas.</label></div>'+
  (isEdit?'<div class="field full"><p class="small-muted">Los cambios afectan esta ejecución sin iniciar y la programación futura. Las tareas aprobadas, las evidencias y los favores activos se conservan.</p></div>':"")+
@@ -642,11 +647,18 @@ function taskFormHTML(id,task=null){
 function refreshScheduleForm(form){
  if(!form?.matches(".schedule-form"))return;
  const freq=form.elements.frequency.value,flex=form.elements.flexibleTime.checked;
+ const hourly=freq!=="once"&&!flex&&form.elements.scheduleMethod.value==="hourly";
+ form.querySelector(".schedule-method").classList.toggle("hidden",freq==="once"||flex);
+ form.querySelector(".schedule-interval").classList.toggle("hidden",!hourly);
+ form.elements.repeatHours.disabled=!hourly;
+ form.querySelector(".schedule-anchor-label").classList.toggle("hidden",!hourly);
+ form.querySelector(".schedule-hourly-hint").classList.toggle("hidden",!hourly);
+ form.querySelector(".schedule-fixed-hint").classList.toggle("hidden",hourly);
+ form.querySelector("[data-add-time]").classList.toggle("hidden",hourly);
+ $$(".schedule-time-row",form).forEach((row,i)=>{row.classList.toggle("hidden",hourly&&i>0);row.querySelector("input").disabled=flex||(hourly&&i>0);row.querySelector("button").classList.toggle("hidden",hourly);});
  form.querySelector(".schedule-week").classList.toggle("hidden",freq!=="week");
  form.querySelector(".schedule-month").classList.toggle("hidden",freq!=="month");
- form.querySelector(".schedule-interval").classList.toggle("hidden",freq==="once");
  form.querySelector(".schedule-hours").classList.toggle("hidden",flex);
- $$("[name=scheduleTime]",form).forEach(x=>{x.disabled=flex;});
  updateAssignmentField(form);
 }
 function openNewTaskModal(){
@@ -667,6 +679,9 @@ async function saveTask(form){
  if(!isAdmin())return;
  const data=new FormData(form),title=String(data.get("title")||"").trim();
  const frequency=String(data.get("frequency")||"once"),mode=String(data.get("assignmentMode")||"automatic"),flex=data.get("flexibleTime")==="on";
+ const hourly=!flex&&frequency!=="once"&&data.get("scheduleMethod")==="hourly";
+ const repeatHours=hourly?Number(data.get("repeatHours")):null;
+ if(hourly&&(!Number.isInteger(repeatHours)||repeatHours<1||repeatHours>24)){toast("La repetición debe ser de 1 a 24 horas.");return;}
  const times=flex?[]:[...new Set(data.getAll("scheduleTime").map(String).filter(Boolean))].sort();
  const days=(frequency==="week"?data.getAll("weekDays"):frequency==="month"?data.getAll("monthDays"):[]).map(Number);
  const profiles=mode==="individual"?[String(data.get("assignee")||"")]:mode==="collaborative"?data.getAll("selectedProfiles").map(String):[];
@@ -674,7 +689,7 @@ async function saveTask(form){
  if(mode==="individual"&&!profiles[0]){toast("Selecciona un responsable.");return;}
  const button=form.querySelector('button[type="submit"]');button.disabled=true;const label=button.textContent;button.textContent="Guardando en la nube…";
  try{
-  const result=await supabase.rpc("save_family_schedule",{p_task:form.dataset.editTaskId||null,p_occurrence:form.dataset.editOccurrenceId||null,p_title:title,p_area:String(data.get("area")||"general"),p_visibility:String(data.get("visibility")||"shared"),p_child_safe:data.get("childSafe")==="on",p_description:String(data.get("description")||"").trim()||null,p_frequency:frequency,p_interval:Number(data.get("frequencyInterval")||1),p_date:String(data.get("scheduleDate")),p_times:times,p_days:days,p_timezone:String(data.get("scheduleTimezone")),p_priority:Number(data.get("priority")||2),p_mode:mode,p_profiles:profiles});
+  const result=await supabase.rpc("save_family_schedule_v17",{p_task:form.dataset.editTaskId||null,p_occurrence:form.dataset.editOccurrenceId||null,p_title:title,p_area:String(data.get("area")||"general"),p_visibility:String(data.get("visibility")||"shared"),p_child_safe:data.get("childSafe")==="on",p_description:String(data.get("description")||"").trim()||null,p_frequency:frequency,p_interval:frequency===data.get("originalFrequency")?Number(data.get("legacyInterval")||1):1,p_repeat_hours:repeatHours,p_date:String(data.get("scheduleDate")),p_times:times,p_days:days,p_timezone:String(data.get("scheduleTimezone")),p_priority:Number(data.get("priority")||2),p_mode:mode,p_profiles:profiles});
   if(result.error)throw result.error;
   closeTaskModal();await loadFamilyData();currentView="tasks";taskFilter="all";render();toast(form.dataset.editTaskId?"Tarea y programación actualizadas.":"Tarea creada y programada.");
  }catch(e){toast(e.message||"No se pudo guardar la tarea.");button.disabled=false;button.textContent=label;}
@@ -1115,6 +1130,7 @@ function initializeControls() {
   navigator.serviceWorker?.addEventListener("message",event=>{if(event.data?.type==="family-notification"&&activeProfile){openNotificationTask(event.data.data?.task_id);scheduleRefresh();}});
   $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if(!pushActive)enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
   window.setInterval(tickTaskClocks,1000);
+  window.setInterval(()=>{if(!activeProfile||currentView!=="tasks"||$("#modalRoot")?.childElementCount||document.activeElement?.matches("input,textarea,select"))return;const needs=$$(".task-card[data-due-at]").some(el=>{const late=isTaskLate({dueAt:el.dataset.dueAt,status:el.dataset.occStatus});return late!==el.classList.contains("task-overdue");});if(needs)render();},15000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
   $("#logoutBtn").addEventListener("click", async () => {
     await logoutFamily();
