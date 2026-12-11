@@ -455,7 +455,7 @@ function taskCard(item) {
   }
   const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
   const priorityLabel=({1:"Alta",2:"Normal",3:"Baja"})[item.priority||2];
-  const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
+  const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by&&key!=="completed"?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
   return '<article class="task-card" data-task-id="'+item.id+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
     '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span><span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
     '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + taskTimeLabel(item) +
@@ -610,7 +610,8 @@ function taskFormHTML(id,task=null){
  const frequency=task?.frequency_unit||"once";
  const times=task?.schedule_times??[task?local.time:"18:00"];
  const flexible=times.length===0;
- const days=task?.schedule_days?.length?task.schedule_days:(frequency==="month"?[Number(date.slice(-2))]:[weekdayNumber(date)]);
+ const weekDays=frequency==="week"&&task?.schedule_days?.length?task.schedule_days:[weekdayNumber(date)];
+ const monthDays=frequency==="month"&&task?.schedule_days?.length?task.schedule_days:[Number(date.slice(-2))];
  const selected=task?.participants?.map(p=>p.profile_id)||[];
  const opts=state.profiles.map(p=>'<option value="'+p.id+'" '+(selected[0]===p.id?"selected":"")+'>'+escapeHTML(p.full_name)+(p.role==="child"?" · "+p.age+" años":" · Adulto")+'</option>').join("");
  const checks=state.profiles.map(p=>'<label class="profile-option"><input type="checkbox" name="selectedProfiles" value="'+p.id+'" '+(selected.includes(p.id)?"checked":"")+'> '+escapeHTML(p.full_name)+'</label>').join("");
@@ -629,8 +630,8 @@ function taskFormHTML(id,task=null){
  '<div class="field"><label>Fecha inicial</label><input type="date" name="scheduleDate" value="'+escapeHTML(date)+'" required></div>'+
  '<div class="field"><label>Repetición</label><select name="frequency">'+[["once","No se repite"],["day","Diaria"],["week","Semanal"],["month","Mensual"],["year","Anual"]].map(([v,l])=>option(v,l,frequency)).join("")+'</select></div>'+
  '<div class="field schedule-interval '+(frequency==="once"?"hidden":"")+'"><label>Repetir cada (intervalo)</label><input name="frequencyInterval" type="number" min="1" max="365" value="'+(task?.frequency_interval||1)+'" required><p class="small-muted">Ej.: 1 = cada período; 2 = cada dos.</p></div>'+
- '<div class="field full schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(days.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
- '<div class="field full schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(days.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten en los meses más cortos.</p></div>'+
+ '<div class="field full schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(weekDays.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
+ '<div class="field full schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(monthDays.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten en los meses más cortos.</p></div>'+
  '<div class="field full"><label>Horario</label><label class="schedule-flex"><input type="checkbox" name="flexibleTime" '+(flexible?"checked":"")+'> Cualquier hora del día</label>'+
  '<div class="schedule-hours '+(flexible?"hidden":"")+'"><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div><button type="button" class="task-mini-btn" data-add-time>＋ Agregar horario</button><p class="small-muted">Hasta 12 horarios por día. Cada uno es una ejecución independiente.</p></div><p class="small-muted">Zona horaria: '+escapeHTML(tz)+'. Sin hora fija, vence al finalizar el día.</p><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'"></div>'+
  '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">'+escapeHTML(task?.description||"")+'</textarea></div>'+
