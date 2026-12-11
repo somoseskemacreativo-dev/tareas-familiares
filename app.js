@@ -236,7 +236,7 @@ async function bootstrapApp() {
     const householdResult=await supabase.from("households").select("id,name").eq("id",householdId).single();
     if(householdResult.error) throw householdResult.error;
     householdName=householdResult.data.name||"Nuestro hogar";
-    await loadFamilyData();showAppShell();applyMood();updateHeader();setupRealtime();render();checkReminders();
+    await loadFamilyData();showAppShell();applyMood();updateHeader();setupRealtime();render();checkReminders();preparePush();
     if(reminderTimer)window.clearInterval(reminderTimer);
     reminderTimer=window.setInterval(checkReminders,60000);
   } catch(error) {
@@ -245,7 +245,7 @@ async function bootstrapApp() {
   } finally {loading=false;}
 }
 function showSignedOut() {
-  closeTaskModal();
+  closeTaskModal();pushActive=false;pushKey=null;pushRegistration=null;
   $("#viewRoot").innerHTML="";state.favors=[];state.notifications=[];
   if (realtimeChannel) {
     supabase.removeChannel(realtimeChannel);
@@ -295,7 +295,7 @@ function setupRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "task_reactions", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes",{event:"*",schema:"public",table:"favor_requests",filter:"household_id=eq."+householdId},scheduleRefresh)
-    .on("postgres_changes",{event:"INSERT",schema:"public",table:"notifications",filter:"profile_id=eq."+activeProfile.id},payload=>{toast(payload.new.title+": "+payload.new.body);showNotification(payload.new.title,payload.new.body);scheduleRefresh();})
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"notifications",filter:"profile_id=eq."+activeProfile.id},payload=>{toast(payload.new.title+": "+payload.new.body);if(!pushActive)showNotification(payload.new.title,payload.new.body);scheduleRefresh();})
     .subscribe();
 }
 function scheduleRefresh() {
@@ -864,7 +864,7 @@ function renderSettings() {
   return heading("PREFERENCIAS", "Ajustes", "Personaliza tu experiencia en la aplicación.") +
     '<section class="card settings-card"><h2>Aspecto de la aplicación</h2><p class="subtitle">El tema se guarda en tu perfil y se mantiene al entrar desde otro dispositivo.</p>' +
     '<div class="mood-switch"><button class="mood-option ' + (mood === "color" ? "active" : "") + '" data-mood="color">🌈 Color</button><button class="mood-option ' + (mood === "day" ? "active" : "") + '" data-mood="day">☀️ Día</button><button class="mood-option ' + (mood === "night" ? "active" : "") + '" data-mood="night">🌙 Noche</button></div>' +
-    '<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : (activeProfile.role === "adult" ? "Adulto" : "Participante")) + ' · ' + "Acceso con código personal" + '</span></p>' +
+    '<hr class="soft"><h2>Notificaciones móviles</h2><p class="small-muted">Recibe favores y comentarios incluso con la aplicación cerrada.</p><p><button type="button" class="primary-btn" id="enableMobilePush">'+(pushActive?'Actualizar notificaciones':'Activar notificaciones')+'</button> <button type="button" class="secondary-btn" id="testMobilePush">Enviar prueba</button></p>'+(pushActive?'<button type="button" class="secondary-btn" id="disableMobilePush">Desactivar en este dispositivo</button>':'')+'<hr class="soft"><h2>Tu perfil</h2><p><strong>' + escapeHTML(activeProfile.full_name) + '</strong><br><span class="small-muted">' + (isAdmin() ? "Administrador" : (activeProfile.role === "adult" ? "Adulto" : "Participante")) + ' · ' + "Acceso con código personal" + '</span></p>' +
     '<button class="danger-btn" id="logoutBtnSettings">Cerrar sesión</button></section>';
 }
 async function setMood(mood) {
@@ -890,19 +890,63 @@ async function setProfileApproval(profileId, action, makeAdmin = false) {
   await loadFamilyData();render();
   toast(action==="approve_profile"?(makeAdmin?"Perfil aprobado con permisos de administrador.":"Ingreso aprobado."):"Solicitud rechazada.");
 }
-async function enableNotifications() {
-  if (!("Notification" in window)) {
-    toast("Este navegador no admite notificaciones.");
-    return;
-  }
-  const permission = await Notification.requestPermission();
-  if (permission === "granted") {
-    toast("Notificaciones activadas en este dispositivo.");
-    checkReminders();
-  } else {
-    toast("No se concedió permiso para notificaciones.");
-  }
+let pushKey=null,pushRegistration=null,pushActive=false,pushPreparing=null;
+function pushKeyBytes(key){
+ const s=key.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(s+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0));
 }
+async function pushCall(body){
+ const result=await supabase.functions.invoke("family-push",{body});
+ if(result.error||result.data?.error)throw Error(await getFunctionErrorMessage(result,"No se pudo conectar con las notificaciones."));
+ return result.data;
+}
+async function preparePush(){
+ if(!activeProfile||!navigator.serviceWorker||!("PushManager" in window))return;
+ if(pushPreparing)return pushPreparing;
+ const profileId=activeProfile.id;
+ pushPreparing=(async()=>{
+  const [key,reg]=await Promise.all([pushCall({action:"key"}),navigator.serviceWorker.ready]);
+  if(activeProfile?.id!==profileId)return;
+  pushKey=key.public_key;pushRegistration=reg;
+  const sub=await reg.pushManager.getSubscription();
+  pushActive=!!sub&&localStorage.getItem("tf-push-profile")===profileId;
+  if(pushActive&&Notification.permission==="granted")await pushCall({action:"subscribe",subscription:sub.toJSON()});
+ })().catch(e=>{console.warn("Web Push:",e.message);}).finally(()=>{pushPreparing=null;});
+ return pushPreparing;
+}
+async function enableNotifications(){
+ if(!("Notification" in window)||!("PushManager" in window)||!navigator.serviceWorker){
+  toast("Este dispositivo no admite Web Push. En iPhone instala la PWA en la pantalla de inicio.");return;
+ }
+ if(!pushRegistration||!pushKey){await preparePush();toast("Pulsa Activar notificaciones otra vez para confirmar el permiso.");return;}
+ try{
+  const profile=activeProfile?.id;if(!profile)return;
+  const permission=await Notification.requestPermission();
+  if(permission!=="granted"){toast("Permite las notificaciones desde los ajustes del navegador.");return;}
+  let sub=await pushRegistration.pushManager.getSubscription();
+  if(!sub)sub=await pushRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(pushKey)});
+  if(activeProfile?.id!==profile)return;
+  await pushCall({action:"subscribe",subscription:sub.toJSON()});
+  localStorage.setItem("tf-push-profile",profile);pushActive=true;
+  render();toast("Notificaciones móviles activadas en este dispositivo.");
+  checkReminders();
+ }catch(e){toast(e.message||"No se pudieron activar las notificaciones.");}
+}
+async function disableNotifications(){
+ try{
+  const reg=pushRegistration||await navigator.serviceWorker?.getRegistration();
+  const sub=await reg?.pushManager?.getSubscription();
+  if(sub){try{await pushCall({action:"unsubscribe",endpoint:sub.endpoint});}finally{await sub.unsubscribe();}}
+ }catch(e){console.warn("Desactivar Web Push:",e.message);}
+ localStorage.removeItem("tf-push-profile");pushActive=false;
+}
+async function logoutFamily(){
+ await disableNotifications();await supabase.auth.signOut();
+}
+async function testPush(){
+ if(!pushActive){toast("Activa primero las notificaciones móviles.");return;}
+ try{await pushCall({action:"test"});toast("Prueba en cola. Puedes cerrar la PWA para comprobarla.");}catch(e){toast(e.message);}
+}
+
 function showNotification(title, body) {
   if ("Notification" in window && Notification.permission === "granted") {
     navigator.serviceWorker?.ready.then(registration => registration.showNotification(title, {
@@ -1008,8 +1052,11 @@ function bindEvents() {
       await setMood(mood.dataset.mood);
       return;
     }
+    if(event.target.id==="enableMobilePush"){await enableNotifications();return;}
+    if(event.target.id==="testMobilePush"){await testPush();return;}
+    if(event.target.id==="disableMobilePush"){await disableNotifications();render();return;}
     if (event.target.id === "logoutBtnSettings") {
-      await supabase.auth.signOut();
+      await logoutFamily();
       return;
     }
     if(event.target.id==="copyProfileCode"||event.target.id==="copyRegistrationCode"){await navigator.clipboard.writeText(event.target.dataset.code||"");toast("Código de perfil copiado.");return;}
@@ -1059,11 +1106,11 @@ function bindEvents() {
   });
 }
 function initializeControls() {
-  $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if("Notification" in window&&Notification.permission==="default")enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
+  $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if(!pushActive)enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
   window.setInterval(tickTaskClocks,1000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
   $("#logoutBtn").addEventListener("click", async () => {
-    await supabase.auth.signOut();
+    await logoutFamily();
   });
   $("#settingsBtn").addEventListener("click", () => setView("settings"));
   $("#installBtn").addEventListener("click", async () => {
