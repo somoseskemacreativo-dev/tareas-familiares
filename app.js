@@ -105,11 +105,27 @@ function getTaskItems() {
     return Object.assign({}, task, {
       occurrenceId: occurrence.id,
       dueAt: occurrence.due_at,
+      flexibleTime: !!occurrence.flexible_time,
+      reassignedBy: occurrence.reassigned_by,
+      reassignedAt: occurrence.reassigned_at,
       status: occurrence.status,
       participants,
       myParticipant: participants.find(item => item.profile_id === activeProfile.id) || null
     });
   }).filter(Boolean).sort((a, b) => new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
+}
+function taskTimeLabel(item){return item.flexibleTime?"Cualquier hora":fmtTime(item.dueAt);}
+function taskUrgency(item,now=Date.now()){
+ const key=statusKey(item);
+ if(key==="overdue")return 0;
+ if(key==="in_progress"||key==="needs_changes")return 1;
+ if(key==="submitted")return 4;
+ if(key==="completed"||key==="cancelled")return 5;
+ const d=item.dueAt?new Date(item.dueAt):null;
+ return d&&d.toDateString()===new Date(now).toDateString()?2:3;
+}
+function compareTaskPriority(a,b){
+ return taskUrgency(a)-taskUrgency(b)||Number(a.priority||2)-Number(b.priority||2)||(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.title).localeCompare(String(b.title),"es");
 }
 function statusKey(item) {
   if (item.status === "approved") return "completed";
@@ -142,7 +158,7 @@ function weeklyTotals() {
   end.setDate(end.getDate() + 7);
   state.occurrences.filter(occ => {
     const due = new Date(occ.due_at || 0);
-    return due >= start && due < end;
+    return due >= start && due < end && !["cancelled","skipped"].includes(occ.status);
   }).forEach(occ => {
     state.participants.filter(participant => participant.occurrence_id === occ.id && participant.status !== "declined").forEach(participant => {
       totals[participant.profile_id] = (totals[participant.profile_id] || 0) + Number(participant.effort_share || 0);
@@ -333,6 +349,7 @@ function render() {
   root.innerHTML = (viewFunctions[currentView] || renderHome)();
   $$("form[data-comment]",root).forEach(f=>{if(drafts.has(f.dataset.comment))f.elements.comment.value=drafts.get(f.dataset.comment);if(f.dataset.comment===focused)f.elements.comment.focus();});tickTaskClocks();
   $$("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === currentView));
+  $$(".schedule-form",root).forEach(refreshScheduleForm);
   updateHeader();
 }
 function heading(eyebrow, title, subtitle, button = "") {
@@ -344,7 +361,7 @@ function statCard(icon, label, value, foot) {
 function renderHome() {
   const items = getTaskItems();
   const pending = items.filter(item => statusKey(item) !== "completed" && statusKey(item) !== "cancelled");
-  const mine = items.filter(item => item.myParticipant && item.myParticipant.status !== "approved");
+  const mine = pending.filter(item => item.myParticipant && item.myParticipant.status !== "approved");
   const done = items.filter(item => statusKey(item) === "completed");
   const today = pending.filter(item => item.dueAt && new Date(item.dueAt).toDateString() === new Date().toDateString()).sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
   const totals = weeklyTotals();
@@ -363,7 +380,7 @@ function renderHome() {
     statCard("✓", "Aprobadas", done.length, "En el historial") +
     statCard("◔", "Carga semanal", formatLoadUnits(total), "Unidades de tarea distribuidas") +
     '</div><div class="grid dashboard-grid"><section class="card"><div class="section-head"><div><h2>Lo que toca hoy <span class="title-sticker">☀️</span></h2><p>' + fmtDate(new Date().toISOString(), { weekday: "long", day: "numeric", month: "long" }) + '</p></div><button class="text-link" data-view="tasks">Ver todas →</button></div>' +
-    (today.length ? '<div class="task-list">' + today.slice(0, 6).map(item => '<div class="task-row"><div class="task-symbol">' + (AREAS[item.area] || AREAS.general).icon + '</div><div class="task-copy"><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(participant => profileById(participant.profile_id)?.full_name || "Integrante").join(", ")) + ' · ' + fmtTime(item.dueAt) + '</small></div><span class="pill ' + statusKey(item) + '">' + statusLabel(statusKey(item)) + '</span>' + (item.myParticipant && ["assigned", "needs_changes", "in_progress"].includes(item.myParticipant.status) ? '<button class="task-mini-btn done" data-evidence="' + item.myParticipant.id + '">Hacer</button>' : "") + '</div>').join("") + '</div>' :
+    (today.length ? '<div class="task-list">' + today.slice(0, 6).map(item => '<div class="task-row"><div class="task-symbol">' + (AREAS[item.area] || AREAS.general).icon + '</div><div class="task-copy"><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(participant => profileById(participant.profile_id)?.full_name || "Integrante").join(", ")) + ' · ' + taskTimeLabel(item) + '</small></div><span class="pill ' + statusKey(item) + '">' + statusLabel(statusKey(item)) + '</span>' + (item.myParticipant && ["assigned", "needs_changes", "in_progress"].includes(item.myParticipant.status) ? '<button class="task-mini-btn done" data-evidence="' + item.myParticipant.id + '">Hacer</button>' : "") + '</div>').join("") + '</div>' :
       '<div class="empty-state"><div class="emoji">🌿</div><strong>¡Todo tranquilo por ahora!</strong><p>No hay tareas pendientes para hoy.</p></div>') +
     '</section><section class="card balance-card"><div class="section-head"><div><h2>Equilibrio familiar <span class="title-sticker">🌈</span></h2><p>Distribución de esfuerzo esta semana</p></div></div><div class="member-list">' + memberRows + '</div><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria. Las tareas no aptas para Victoria solo se asignan a adultos.</div></section></div>';
 }
@@ -432,17 +449,19 @@ function taskCard(item) {
       actions += '<button class="task-mini-btn" data-review="' + participant.id + '">Revisar a ' + escapeHTML(profileById(participant.profile_id)?.full_name || "integrante") + '</button>';
     });
   }
-  if (isAdmin()) {
-    actions += '<button class="task-mini-btn" data-edit-task="' + item.id + '" data-occurrence="' + item.occurrenceId + '">Editar</button>';
+  if (isAdmin() && !["completed","cancelled"].includes(key)) {
+    if(["pending","overdue"].includes(key)) actions += '<button class="task-mini-btn" data-edit-task="' + item.id + '" data-occurrence="' + item.occurrenceId + '">Editar</button>';
     actions += '<button class="task-mini-btn" data-delete-task="' + item.id + '">Archivar</button>';
   }
   const recurrence = item.frequency_unit === "once" ? "Una vez" : "Recurrente";
+  const priorityLabel=({1:"Alta",2:"Normal",3:"Baja"})[item.priority||2];
+  const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
   return '<article class="task-card" data-task-id="'+item.id+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
-    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span></div>' +
-    '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + fmtTime(item.dueAt) +
+    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span><span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
+    '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + taskTimeLabel(item) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
-    '<div class="participant-list">' + people + '</div>' +
+    '<div class="participant-list">' + people + '</div>' + (editLabel?'<p class="task-edit-audit">✎ '+escapeHTML(editLabel)+'</p>':"") +
     (actions ? '<div class="task-card-bottom">' + actions + '</div>' : "") + taskCommentPanel(item) +
     '</div></article>';
 }
@@ -482,14 +501,15 @@ function renderTasks() {
   const items = getTaskItems();
   const filtered = items.filter(item => {
     const key = statusKey(item);
-    return taskFilter === "all" ||
-      (taskFilter === "mine" && !!item.myParticipant) ||
-      (taskFilter === "pending" && key !== "completed" && key !== "cancelled") ||
-      (taskFilter === "completed" && key === "completed");
-  });
-  return heading("ORGANIZACIÓN", "Mis tareas", "Consulta responsables, fechas y evidencias.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
+    if(taskFilter==="completed")return key==="completed";
+    if(["completed","cancelled"].includes(key))return false;
+    if(taskFilter==="mine")return !!item.myParticipant&&item.myParticipant.status!=="approved";
+    if(taskFilter==="pending")return key!=="submitted";
+    return true;
+  }).sort(taskFilter==="completed"?(a,b)=>new Date(b.dueAt||0)-new Date(a.dueAt||0):compareTaskPriority);
+  return heading("ORGANIZACIÓN", "Mis tareas", "Ordenadas por urgencia y prioridad. Las aprobadas se conservan en su pestaña.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
     favorInbox() + '<div class="filter-row">' +
-    [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
+    [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Historial · Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
     '</div><div class="task-list">' + (filtered.length ? filtered.map(taskCard).join("") : '<div class="empty-state"><div class="emoji">🧹</div><strong>No hay tareas en esta vista</strong><p>Cuando haya nuevas actividades, aparecerán aquí.</p></div>') + '</div>';
 }
 function renderWall() {
@@ -525,7 +545,7 @@ function renderCalendar() {
     const key = entry[0];
     const list = entry[1];
     return '<div class="day-group"><div class="day-label"><strong>' + (key === "Sin fecha" ? key : fmtDate(key, { weekday: "short", day: "numeric", month: "short" })) + '</strong><small>' + list.length + ' tareas</small></div><div class="day-tasks">' +
-      list.map(item => '<div class="calendar-task"><span>' + (AREAS[item.area] || AREAS.general).icon + '</span><div><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(p => profileById(p.profile_id)?.full_name || "Integrante").join(", ")) + '</small></div><span class="spacer"></span><span class="pill ' + statusKey(item) + '">' + fmtTime(item.dueAt) + '</span></div>').join("") +
+      list.map(item => '<div class="calendar-task"><span>' + (AREAS[item.area] || AREAS.general).icon + '</span><div><strong>' + taskTitle(item) + '</strong><small>' + escapeHTML(item.participants.map(p => profileById(p.profile_id)?.full_name || "Integrante").join(", ")) + '</small></div><span class="spacer"></span><span class="pill ' + statusKey(item) + '">' + taskTimeLabel(item) + '</span></div>').join("") +
       '</div></div>';
   }).join("");
   return heading("PLANIFICACIÓN", "Calendario familiar", "Próximas tareas y horarios.") +
@@ -539,7 +559,7 @@ function renderStats() {
     const start = getWeekStart();
     const end = new Date(start);
     end.setDate(end.getDate() + 7);
-    return date >= start && date < end;
+    return date >= start && date < end && statusKey(item)!=="cancelled";
   });
   const completed = items.filter(item => statusKey(item) === "completed").length;
   const rows = state.profiles.map(profile => {
@@ -553,7 +573,7 @@ function renderStats() {
     statCard("↗", "Cumplimiento", items.length ? Math.round(completed / items.length * 100) + "%" : "0%", "Tareas aprobadas") +
     statCard("♧", "Integrantes", state.profiles.length, "Miembros activos") + '</div>' +
     '<div class="grid stats-panels"><section class="card"><h2>Distribución real</h2><p class="subtitle">Porcentaje de la carga de tareas asignada esta semana.</p>' + rows + '</section>' +
-    '<section class="card"><h2>Reglas de equilibrio</h2><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria, medido por unidades de tarea distribuidas.</div><hr class="soft"><p class="small-muted">• La asignación automática favorece a quien tenga mayor déficit frente a su objetivo.</p><p class="small-muted">• Las tareas no aptas para Victoria solo se asignan a adultos.</p><p class="small-muted">• Las tareas recurrentes generan la siguiente fecha después de la aprobación.</p><p class="small-muted">• Los datos se sincronizan desde la base familiar.</p></section></div>';
+    '<section class="card"><h2>Reglas de equilibrio</h2><div class="hint">Objetivo familiar: 40% Héctor, 40% Crismar y 20% Victoria, medido por unidades de tarea distribuidas.</div><hr class="soft"><p class="small-muted">• La asignación automática favorece a quien tenga mayor déficit frente a su objetivo.</p><p class="small-muted">• Las tareas no aptas para Victoria solo se asignan a adultos.</p><p class="small-muted">• Las nuevas programaciones generan ejecuciones independientes según sus horarios.</p><p class="small-muted">• Los datos se sincronizan desde la base familiar.</p></section></div>';
 }
 function renderAdmin() {
   if (!isAdmin()) return renderHome();
@@ -573,129 +593,92 @@ function renderAdmin() {
     (requests?'<div class="request-list">'+requests+'</div>':'<div class="empty-state"><div class="emoji">🌿</div><strong>No hay solicitudes pendientes</strong><p>Cuando alguien cree un perfil desde el enlace de la PWA, aparecerá aquí.</p></div>')+
     '<hr class="soft"><div class="section-head"><div><h2>Integrantes del hogar</h2><p>Perfiles aprobados y sus responsabilidades.</p></div></div><div class="family-grid">'+members+'</div></section>';
 }
-function taskFormHTML(id, task = null) {
-  const profileOptions = state.profiles.map(profile => '<option value="' + profile.id + '">' + escapeHTML(profile.full_name) + (profile.role === "child" ? " · " + profile.age + " años" : " · Adulto") + '</option>').join("");
-  const areaOptions = Object.entries(AREAS).map(entry => '<option value="' + entry[0] + '">' + entry[1].icon + " " + entry[1].label + '</option>').join("");
-  const selectedParticipants = task ? task.participants.map(p => p.profile_id) : [];
-  const selectedChecks = state.profiles.map(profile => '<label class="profile-option"><input type="checkbox" name="selectedProfiles" value="' + profile.id + '" ' + (selectedParticipants.includes(profile.id) ? "checked" : "") + '> ' + escapeHTML(profile.full_name) + '</label>').join("");
-  const isEdit = !!task;
-  return '<form id="' + id + '" class="form-grid" ' + (task ? 'data-edit-task-id="' + task.id + '" data-edit-occurrence-id="' + task.occurrenceId + '"' : "") + '>' +
-    '<div class="field full"><label>Nombre de la tarea</label><input name="title" placeholder="Ej. Limpiar la cocina" required maxlength="120" value="' + escapeHTML(task ? task.title : "") + '"></div>' +
-    '<div class="field"><label>Área del hogar</label><select name="area">' + areaOptions + '</select></div>' +
-    '<div class="field"><label>Visibilidad</label><select name="visibility"><option value="shared">Compartida · visible para todos</option><option value="personal">Personal · responsable y admins</option></select></div>' +
-    (!isEdit ? '<div class="field"><label>Asignación</label><select name="assignmentMode" class="assignment-mode"><option value="automatic">Aleatoria ponderada</option><option value="individual">Exclusiva de una persona</option><option value="collaborative">Colaborativa · varios responsables</option></select></div>' +
-      '<div class="field exclusive-field hidden"><label>Responsable</label><select name="assignee">' + profileOptions + '</select></div>' +
-      '<div class="field full collaborative-field hidden"><label>Participantes (opcional; si no eliges, se distribuye según los objetivos)</label><div class="profile-checkboxes">' + selectedChecks + '</div></div>' :
-      '<div class="field"><label>Responsables actuales</label><div class="small-muted">' + escapeHTML(task.participants.map(p => profileById(p.profile_id)?.full_name || "Integrante").join(", ")) + '</div></div>') +
-    '<div class="field"><label>Fecha y hora límite</label><input type="datetime-local" name="dueAt" value="' + escapeHTML(task ? toLocalInput(task.dueAt) : localDateTime(18)) + '" required></div>' +
-    '<div class="field"><label>Repetición</label><select name="frequency"><option value="once">No se repite</option><option value="day">Diaria</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="year">Anual</option></select></div>' +
-    '<div class="field"><label>Intervalo</label><input name="frequencyInterval" type="number" min="1" max="365" value="' + (task ? Number(task.frequency_interval || 1) : 1) + '" required></div>' +
-    '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">' + escapeHTML(task ? task.description : "") + '</textarea></div>' +
-    '<div class="field full"><label class="checkline"><input type="checkbox" name="childSafe" ' + (task ? (task.child_safe ? "checked" : "") : "checked") + '> Esta tarea es apropiada para Victoria (12 años). No marcar si implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas.</label></div>' +
-    '<div class="field full"><button class="primary-btn" type="submit">' + (isEdit ? "Guardar cambios →" : "Crear y asignar tarea →") + '</button><p class="small-muted">La asignación automática distribuye la carga semanal según 40% / 40% / 20%.</p></div></form>';
+function scheduleLocalParts(value,tz){
+ const date=new Date(value||Date.now());
+ const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(x=>[x.type,x.value]));
+ return {date:parts.year+"-"+parts.month+"-"+parts.day,time:parts.hour+":"+parts.minute};
 }
-function setFormValues(form, task) {
-  form.elements.area.value = task.area || "general";
-  form.elements.visibility.value = task.visibility || "shared";
-  form.elements.frequency.value = task.frequency_unit || "once";
-  form.elements.frequencyInterval.value = String(task.frequency_interval || 1);
-  form.elements.childSafe.checked = !!task.child_safe;
+function weekdayNumber(date){return new Date(date+"T12:00:00Z").getUTCDay()||7;}
+function timeInputRow(value="18:00"){
+ return '<div class="schedule-time-row"><input type="time" name="scheduleTime" aria-label="Hora de ejecución" value="'+escapeHTML(String(value).slice(0,5))+'" required><button type="button" class="task-mini-btn" data-remove-time aria-label="Quitar horario">×</button></div>';
 }
-function openNewTaskModal() {
-  if (!isAdmin()) return;
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Nueva tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' + taskFormHTML("newTaskForm") + '</div></div>';
+function taskFormHTML(id,task=null){
+ const isEdit=!!task;
+ const tz=task?.schedule_timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+ const local=scheduleLocalParts(task?.dueAt,tz);
+ const date=task?.schedule_start||local.date;
+ const frequency=task?.frequency_unit||"once";
+ const times=task?.schedule_times??[task?local.time:"18:00"];
+ const flexible=times.length===0;
+ const days=task?.schedule_days?.length?task.schedule_days:(frequency==="month"?[Number(date.slice(-2))]:[weekdayNumber(date)]);
+ const selected=task?.participants?.map(p=>p.profile_id)||[];
+ const opts=state.profiles.map(p=>'<option value="'+p.id+'" '+(selected[0]===p.id?"selected":"")+'>'+escapeHTML(p.full_name)+(p.role==="child"?" · "+p.age+" años":" · Adulto")+'</option>').join("");
+ const checks=state.profiles.map(p=>'<label class="profile-option"><input type="checkbox" name="selectedProfiles" value="'+p.id+'" '+(selected.includes(p.id)?"checked":"")+'> '+escapeHTML(p.full_name)+'</label>').join("");
+ const areas=Object.entries(AREAS).map(([k,a])=>'<option value="'+k+'" '+((task?.area||"cocina")===k?"selected":"")+'>'+a.icon+" "+a.label+'</option>').join("");
+ const option=(value,label,current)=>'<option value="'+value+'" '+(String(current)===String(value)?"selected":"")+'>'+label+'</option>';
+ const locked=task&&(!["pending","scheduled"].includes(task.status)||task.participants.some(p=>p.status!=="assigned"||activeFavorFor(p.id)));
+ return '<form id="'+id+'" class="form-grid schedule-form" '+(task?'data-edit-task-id="'+task.id+'" data-edit-occurrence-id="'+task.occurrenceId+'"':"")+'>'+
+ '<div class="field full"><label>Nombre de la tarea</label><input name="title" placeholder="Ej. Limpiar la cocina" required maxlength="120" value="'+escapeHTML(task?.title||"")+'"></div>'+
+ '<div class="field"><label>Área del hogar</label><select name="area">'+areas+'</select></div>'+
+ '<div class="field"><label>Prioridad</label><select name="priority">'+option(1,"Alta",task?.priority||2)+option(2,"Normal",task?.priority||2)+option(3,"Baja",task?.priority||2)+'</select></div>'+
+ '<div class="field"><label>Visibilidad</label><select name="visibility">'+option("shared","Compartida · visible para todos",task?.visibility||"shared")+option("personal","Personal · responsable y admins",task?.visibility||"shared")+'</select></div>'+
+ '<div class="field"><label>'+(isEdit?"Responsables":"Asignación")+'</label><select name="assignmentMode" class="assignment-mode">'+(isEdit?option("keep","Conservar responsables actuales","keep"):"")+option("automatic","Aleatoria ponderada",isEdit?"keep":"automatic")+option("individual","Exclusiva de una persona","")+option("collaborative","Colaborativa · varios responsables","")+'</select></div>'+
+ (isEdit?'<div class="field full"><p class="small-muted">Actuales: '+escapeHTML(task.participants.map(p=>profileById(p.profile_id)?.full_name||"Integrante").join(", "))+'</p></div>':"")+
+ '<div class="field exclusive-field hidden"><label>Responsable</label><select name="assignee">'+opts+'</select></div>'+
+ '<div class="field full collaborative-field hidden"><label>Participantes (si no seleccionas, todos los aptos)</label><div class="profile-checkboxes">'+checks+'</div></div>'+
+ '<div class="field"><label>Fecha inicial</label><input type="date" name="scheduleDate" value="'+escapeHTML(date)+'" required></div>'+
+ '<div class="field"><label>Repetición</label><select name="frequency">'+[["once","No se repite"],["day","Diaria"],["week","Semanal"],["month","Mensual"],["year","Anual"]].map(([v,l])=>option(v,l,frequency)).join("")+'</select></div>'+
+ '<div class="field schedule-interval '+(frequency==="once"?"hidden":"")+'"><label>Repetir cada (intervalo)</label><input name="frequencyInterval" type="number" min="1" max="365" value="'+(task?.frequency_interval||1)+'" required><p class="small-muted">Ej.: 1 = cada período; 2 = cada dos.</p></div>'+
+ '<div class="field full schedule-week '+(frequency==="week"?"":"hidden")+'"><label>Días de la semana</label><div class="schedule-day-grid">'+["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((v,i)=>'<label class="schedule-day"><input type="checkbox" name="weekDays" value="'+(i+1)+'" '+(days.includes(i+1)?"checked":"")+'><span>'+v+'</span></label>').join("")+'</div></div>'+
+ '<div class="field full schedule-month '+(frequency==="month"?"":"hidden")+'"><label>Días del mes</label><div class="schedule-day-grid month-days">'+Array.from({length:31},(_,i)=>'<label class="schedule-day"><input type="checkbox" name="monthDays" value="'+(i+1)+'" '+(days.includes(i+1)?"checked":"")+'><span>'+(i+1)+'</span></label>').join("")+'</div><p class="small-muted">Los días inexistentes se omiten en los meses más cortos.</p></div>'+
+ '<div class="field full"><label>Horario</label><label class="schedule-flex"><input type="checkbox" name="flexibleTime" '+(flexible?"checked":"")+'> Cualquier hora del día</label>'+
+ '<div class="schedule-hours '+(flexible?"hidden":"")+'"><div class="schedule-time-list">'+(flexible?["18:00"]:times).map(timeInputRow).join("")+'</div><button type="button" class="task-mini-btn" data-add-time>＋ Agregar horario</button><p class="small-muted">Hasta 12 horarios por día. Cada uno es una ejecución independiente.</p></div><p class="small-muted">Zona horaria: '+escapeHTML(tz)+'. Sin hora fija, vence al finalizar el día.</p><input type="hidden" name="scheduleTimezone" value="'+escapeHTML(tz)+'"></div>'+
+ '<div class="field full"><label>Instrucciones (opcional)</label><textarea name="description" placeholder="Detalles para realizar la tarea de forma segura...">'+escapeHTML(task?.description||"")+'</textarea></div>'+
+ '<div class="field full"><label class="checkline"><input type="checkbox" name="childSafe" '+(task?(task.child_safe?"checked":""):"checked")+'> Apta para menores. No marcar si implica químicos, herramientas peligrosas, alturas, calor o cargas pesadas.</label></div>'+
+ (isEdit?'<div class="field full"><p class="small-muted">Los cambios afectan esta ejecución sin iniciar y la programación futura. Las tareas aprobadas, las evidencias y los favores activos se conservan.</p></div>':"")+
+ '<div class="field full"><button class="primary-btn" type="submit" '+(locked?"disabled":"")+'>'+(isEdit?"Guardar cambios →":"Crear y asignar tarea →")+'</button>'+(locked?'<p class="small-muted">No se puede editar una ejecución iniciada o con un favor activo.</p>':'<p class="small-muted">La asignación automática respeta los objetivos de carga de los perfiles.</p>')+'</div></form>';
 }
-function openEditTaskModal(taskId, occurrenceId) {
-  if (!isAdmin()) return;
-  const task = state.tasks.find(item => item.id === taskId);
-  const occurrence = state.occurrences.find(item => item.id === occurrenceId);
-  if (!task || !occurrence) return;
-  const participants = state.participants.filter(item => item.occurrence_id === occurrenceId);
-  const viewTask = Object.assign({}, task, { occurrenceId, dueAt: occurrence.due_at, participants });
-  $("#modalRoot").innerHTML = '<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Editar tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>' + taskFormHTML("editTaskForm", viewTask) + '</div></div>';
-  const form = $("#editTaskForm");
-  form.elements.title.value = task.title;
-  setFormValues(form, task);
-  form.elements.dueAt.value = toLocalInput(occurrence.due_at);
+function refreshScheduleForm(form){
+ if(!form?.matches(".schedule-form"))return;
+ const freq=form.elements.frequency.value,flex=form.elements.flexibleTime.checked;
+ form.querySelector(".schedule-week").classList.toggle("hidden",freq!=="week");
+ form.querySelector(".schedule-month").classList.toggle("hidden",freq!=="month");
+ form.querySelector(".schedule-interval").classList.toggle("hidden",freq==="once");
+ form.querySelector(".schedule-hours").classList.toggle("hidden",flex);
+ $$("[name=scheduleTime]",form).forEach(x=>{x.disabled=flex;});
+ updateAssignmentField(form);
 }
-async function saveTask(form) {
-  if (!isAdmin()) return;
-  const data = new FormData(form);
-  const title = String(data.get("title") || "").trim();
-  const childSafe = data.get("childSafe") === "on";
-  const dueAt = new Date(data.get("dueAt"));
-  if (!title || !Number.isFinite(dueAt.getTime())) {
-    toast("Completa el nombre y la fecha de la tarea.");
-    return;
-  }
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  button.textContent = "Guardando en la nube…";
-  if (form.dataset.editTaskId) {
-    const taskId = form.dataset.editTaskId;
-    const occurrenceId = form.dataset.editOccurrenceId;
-    const update = await supabase.from("tasks").update({
-      title,
-      area: data.get("area"),
-      visibility: data.get("visibility"),
-      child_safe: childSafe,
-      description: String(data.get("description") || "").trim() || null,
-      frequency_unit: data.get("frequency"),
-      frequency_interval: Number(data.get("frequencyInterval") || 1)
-    }).eq("id", taskId).eq("household_id", householdId);
-    if (update.error) {
-      button.disabled = false;
-      button.textContent = "Guardar cambios →";
-      toast(update.error.message);
-      return;
-    }
-    const dueUpdate = await supabase.from("task_occurrences").update({ due_at: dueAt.toISOString() }).eq("id", occurrenceId).eq("household_id", householdId);
-    if (dueUpdate.error) {
-      toast("La tarea se actualizó, pero no se pudo cambiar la fecha: " + dueUpdate.error.message);
-    } else {
-      toast("Tarea actualizada.");
-    }
-  } else {
-    const mode = String(data.get("assignmentMode") || "automatic");
-    const selected = mode === "individual" ? [String(data.get("assignee") || "")] :
-      mode === "collaborative" ? data.getAll("selectedProfiles").map(String) : [];
-    if (mode === "individual" && selected[0] === "") {
-      button.disabled = false;
-      toast("Selecciona a la persona responsable.");
-      return;
-    }
-    if (mode === "individual" && profileById(selected[0])?.role === "child" && !childSafe) {
-      button.disabled = false;
-      toast("Esta tarea no está marcada como segura para Victoria.");
-      return;
-    }
-    const rpc = await supabase.rpc("create_task_and_assign", {
-      p_title: title,
-      p_area: String(data.get("area") || "general"),
-      p_estimated_minutes: 1,
-      p_visibility: String(data.get("visibility") || "shared"),
-      p_assignment_mode: mode,
-      p_frequency_unit: String(data.get("frequency") || "once"),
-      p_frequency_interval: Number(data.get("frequencyInterval") || 1),
-      p_first_due_at: dueAt.toISOString(),
-      p_child_safe: childSafe,
-      p_description: String(data.get("description") || "").trim() || null,
-      p_icon_key: String(data.get("area") || "general"),
-      p_selected_profile_ids: selected
-    });
-    if (rpc.error) {
-      button.disabled = false;
-      button.textContent = "Crear y asignar tarea →";
-      toast(rpc.error.message);
-      return;
-    }
-    toast("Tarea creada y guardada para toda la familia.");
-  }
-  $("#modalRoot").innerHTML = "";
-  await loadFamilyData();
-  currentView = "tasks";
-  render();
+function openNewTaskModal(){
+ if(!isAdmin())return;
+ $("#modalRoot").innerHTML='<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Nueva tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>'+taskFormHTML("newTaskForm")+'</div></div>';
+ refreshScheduleForm($("#newTaskForm"));
 }
+function openEditTaskModal(taskId,occurrenceId){
+ if(!isAdmin())return;
+ const task=state.tasks.find(x=>x.id===taskId),occ=state.occurrences.find(x=>x.id===occurrenceId);
+ if(!task||!occ)return;
+ const participants=state.participants.filter(x=>x.occurrence_id===occurrenceId);
+ const viewTask={...task,occurrenceId,dueAt:occ.due_at,status:occ.status,participants};
+ $("#modalRoot").innerHTML='<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><div class="eyebrow">ADMINISTRACIÓN</div><h2>Editar tarea</h2></div><button type="button" class="close-btn" data-close-modal aria-label="Cerrar ventana">×</button></div>'+taskFormHTML("editTaskForm",viewTask)+'</div></div>';
+ refreshScheduleForm($("#editTaskForm"));
+}
+async function saveTask(form){
+ if(!isAdmin())return;
+ const data=new FormData(form),title=String(data.get("title")||"").trim();
+ const frequency=String(data.get("frequency")||"once"),mode=String(data.get("assignmentMode")||"automatic"),flex=data.get("flexibleTime")==="on";
+ const times=flex?[]:[...new Set(data.getAll("scheduleTime").map(String).filter(Boolean))].sort();
+ const days=(frequency==="week"?data.getAll("weekDays"):frequency==="month"?data.getAll("monthDays"):[]).map(Number);
+ const profiles=mode==="individual"?[String(data.get("assignee")||"")]:mode==="collaborative"?data.getAll("selectedProfiles").map(String):[];
+ if(!title||!data.get("scheduleDate")||(!flex&&!times.length)||times.length>12||(["week","month"].includes(frequency)&&!days.length)){toast("Completa el nombre, fecha, horarios y días de repetición.");return;}
+ if(mode==="individual"&&!profiles[0]){toast("Selecciona un responsable.");return;}
+ const button=form.querySelector('button[type="submit"]');button.disabled=true;const label=button.textContent;button.textContent="Guardando en la nube…";
+ try{
+  const result=await supabase.rpc("save_family_schedule",{p_task:form.dataset.editTaskId||null,p_occurrence:form.dataset.editOccurrenceId||null,p_title:title,p_area:String(data.get("area")||"general"),p_visibility:String(data.get("visibility")||"shared"),p_child_safe:data.get("childSafe")==="on",p_description:String(data.get("description")||"").trim()||null,p_frequency:frequency,p_interval:Number(data.get("frequencyInterval")||1),p_date:String(data.get("scheduleDate")),p_times:times,p_days:days,p_timezone:String(data.get("scheduleTimezone")),p_priority:Number(data.get("priority")||2),p_mode:mode,p_profiles:profiles});
+  if(result.error)throw result.error;
+  closeTaskModal();await loadFamilyData();currentView="tasks";taskFilter="all";render();toast(form.dataset.editTaskId?"Tarea y programación actualizadas.":"Tarea creada y programada.");
+ }catch(e){toast(e.message||"No se pudo guardar la tarea.");button.disabled=false;button.textContent=label;}
+}
+
 async function archiveTask(taskId) {
   if (!isAdmin()) return;
   const task = state.tasks.find(item => item.id === taskId);
@@ -962,9 +945,9 @@ function checkReminders() {
   let reminders = {};
   try { reminders = JSON.parse(localStorage.getItem(keyBase) || "{}"); } catch (error) {}
   const now = Date.now();
-  getTaskItems().filter(item => item.myParticipant && item.myParticipant.status !== "approved" && item.dueAt).forEach(item => {
+  getTaskItems().filter(item => item.myParticipant && ["assigned","needs_changes"].includes(item.myParticipant.status) && !["completed","cancelled"].includes(statusKey(item)) && item.dueAt).forEach(item => {
     const difference = new Date(item.dueAt).getTime() - now;
-    if (difference <= 15 * 60 * 1000 && difference > 0 && !reminders[item.occurrenceId + "_15"]) {
+    if (!item.flexibleTime && difference <= 15 * 60 * 1000 && difference > 0 && !reminders[item.occurrenceId + "_15"]) {
       reminders[item.occurrenceId + "_15"] = true;
       showNotification("Tarea próxima", item.title + " · vence a las " + fmtTime(item.dueAt) + ".");
     } else if (difference <= 0 && !reminders[item.occurrenceId + "_due"]) {
@@ -1021,6 +1004,10 @@ function bindEvents() {
       openReviewModal(review.dataset.review);
       return;
     }
+    const addTime=event.target.closest("[data-add-time]");
+    if(addTime){const form=addTime.closest("form");const list=form.querySelector(".schedule-time-list");if(list.children.length>=12){toast("Máximo 12 horarios por día.");return;}list.insertAdjacentHTML("beforeend",timeInputRow("18:00"));refreshScheduleForm(form);return;}
+    const removeTime=event.target.closest("[data-remove-time]");
+    if(removeTime){const list=removeTime.closest(".schedule-time-list");if(list.children.length<=1){toast("Deja al menos un horario o elige cualquier hora.");return;}removeTime.closest(".schedule-time-row").remove();return;}
     const edit = event.target.closest("[data-edit-task]");
     if (edit) {
       openEditTaskModal(edit.dataset.editTask, edit.dataset.occurrence);
@@ -1077,6 +1064,7 @@ function bindEvents() {
   });
   document.addEventListener("change", event => {
     if (event.target.matches(".assignment-mode")) updateAssignmentField(event.target.form);
+    if(event.target.form?.matches(".schedule-form"))refreshScheduleForm(event.target.form);
     if (event.target.matches('input[type="file"]')) {
       const file = event.target.files && event.target.files[0];
       const preview = event.target.parentElement.querySelector(".preview-img");
@@ -1109,7 +1097,8 @@ function openNotificationTask(taskId){
  if(!activeProfile)return;
  taskFilter="all";setView("tasks");
  if(typeof taskId==="string"&&/^[0-9a-f-]{36}$/i.test(taskId)){
-  const card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);
+  let card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);
+  if(!card&&getTaskItems().some(x=>x.id===taskId&&x.status==="approved")){taskFilter="completed";render();card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);}
   if(card){card.scrollIntoView({block:"center",behavior:"smooth"});card.querySelector("input[name=comment]")?.focus({preventScroll:true});}
  }
 }
