@@ -1,5 +1,5 @@
-const CACHE_NAME = "tareas-familiares-passwordless-v18";
-const CORE = ["./","./index.html","./styles.css","./supabase-ui.css?v=18","./app.js?v=18","./supabase-client.js","./manifest.webmanifest","./icon-512.png"];
+const CACHE_NAME = "tareas-familiares-passwordless-v19";
+const CORE = ["./","./index.html","./styles.css","./supabase-ui.css?v=19","./app.js?v=19","./supabase-client.js","./manifest.webmanifest","./icon-512.png"];
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(CORE.map(path=>new Request(path,{cache:"reload"})))).then(()=>self.skipWaiting()));
 });
