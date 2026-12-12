@@ -170,8 +170,15 @@ function weeklyTotals() {
 function taskTitle(item) {
   return escapeHTML(item.title || "Tarea familiar");
 }
+function isTwoAdultCollaboration(task,participants){
+ return task?.assignment_mode==="collaborative"&&participants.length===2&&participants.every(p=>profileById(p.profile_id)?.role==="adult");
+}
+function sharedAdultOccurrence(occurrenceId){
+ const o=state.occurrences.find(x=>x.id===occurrenceId);
+ return !!o&&isTwoAdultCollaboration(state.tasks.find(x=>x.id===o.task_id),state.participants.filter(x=>x.occurrence_id===occurrenceId));
+}
 function canReview(participant) {
-  return !!activeProfile && activeProfile.role === "adult" && participant.status === "submitted" && participant.profile_id !== activeProfile.id;
+  return !!activeProfile && activeProfile.role === "adult" && participant.status === "submitted" && participant.profile_id !== activeProfile.id && !sharedAdultOccurrence(participant.occurrence_id);
 }
 function showLoading(message = "Conectando con el espacio familiar…") {
   $("#authRoot").hidden = false;
@@ -412,10 +419,12 @@ async function returnFavor(original,participant){
 function taskCard(item) {
   const area = AREAS[item.area] || AREAS.general;
   const key = statusKey(item);
+  const joint=isTwoAdultCollaboration(item,item.participants);
+  const autoDone=item.participants.some(p=>p.auto_completed_by);
   const people = item.participants.map(participant => {
     const profile = profileById(participant.profile_id);
     const name = profile ? profile.full_name : "Integrante";
-    const status = participant.status === "approved" ? "Aprobada" : participant.status === "submitted" ? "En revisión" : participant.status === "needs_changes" ? "Corregir" : participant.status === "in_progress" ? "En curso" : "Asignada";
+    const status = participant.status === "approved" ? (participant.auto_completed_by?"Completada en equipo":"Aprobada") : participant.status === "submitted" ? "En revisión" : participant.status === "needs_changes" ? "Corregir" : participant.status === "in_progress" ? "En curso" : "Asignada";
     return '<span class="assignee">' + memberAvatar(participant.profile_id) + ' ' + escapeHTML(name) + ' · ' + status + '</span>';
   }).join("");
   const mine = item.myParticipant;
@@ -427,7 +436,7 @@ function taskCard(item) {
   } else if (mine && mine.status === "submitted") {
     actions += '<span class="pill submitted">En revisión del adulto</span>';
   } else if (mine && mine.status === "approved") {
-    actions += '<span class="pill completed">Aprobada</span>';
+    actions += '<span class="pill completed">'+(autoDone?"Completada":"Aprobada")+'</span>';
   }
   if(mine?.status==="in_progress") actions += '<span class="task-clock" data-started="'+escapeHTML(mine.started_at||"")+'">00:00:00</span>';
   if(mine?.status==="assigned"){
@@ -458,11 +467,11 @@ function taskCard(item) {
   const priorityLabel=({1:"Alta",2:"Normal",3:"Baja"})[item.priority||2];
   const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by&&key!=="completed"?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
   return '<article class="task-card'+(isTaskLate(item)?" task-overdue":"")+'" data-task-id="'+item.id+'" data-due-at="'+escapeHTML(item.dueAt||"")+'" data-occ-status="'+escapeHTML(item.status)+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
-    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + statusLabel(key) + '</span>' + (isTaskLate(item)&&key!=="overdue"?'<span class="pill overdue">Vencida</span>':"") + '<span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
+    '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + (key==="completed"&&autoDone?"Completada":statusLabel(key)) + '</span>' + (isTaskLate(item)&&key!=="overdue"?'<span class="pill overdue">Vencida</span>':"") + '<span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
     '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + taskTimeLabel(item) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
     (item.description ? '<br>' + escapeHTML(item.description) : "") + '</div>' +
-    '<div class="participant-list">' + people + '</div>' + (editLabel?'<p class="task-edit-audit">✎ '+escapeHTML(editLabel)+'</p>':"") +
+    '<div class="participant-list">' + people + '</div>' + (joint?'<p class="small-muted joint-task-hint">'+(autoDone?'✓ Completada en equipo · sin revisión adicional.':'Tarea compartida: basta con que uno de los adultos registre el antes y el después.')+'</p>':"") + (editLabel?'<p class="task-edit-audit">✎ '+escapeHTML(editLabel)+'</p>':"") +
     (actions ? '<div class="task-card-bottom">' + actions + '</div>' : "") + taskCommentPanel(item) +
     '</div></article>';
 }
@@ -521,17 +530,18 @@ function renderWall() {
     const task = occurrence && state.tasks.find(item => item.id === occurrence.task_id);
     const profile = profileById(participant.profile_id);
     if (!task || !profile) return "";
+    const autoDone=state.participants.some(p=>p.occurrence_id===participant.occurrence_id&&p.auto_completed_by);
     const comments = state.comments.filter(comment => comment.task_id === task.id);
     const liked = state.reactions.some(reaction => reaction.task_id === task.id && reaction.profile_id === activeProfile.id);
     const likes = state.reactions.filter(reaction => reaction.task_id === task.id).length;
     return '<article class="card feed-card"><div class="feed-header">' + memberAvatar(profile.id) + '<div><strong>' + escapeHTML(profile.full_name) + '</strong><small>' + fmtDate(participant.reviewed_at || participant.submitted_at, { day: "numeric", month: "long" }) + '</small></div></div>' +
       '<div class="feed-photos"><div class="feed-photo"><img src="' + escapeHTML(participant.beforeUrl) + '" alt="Antes"><span>ANTES</span></div><div class="feed-photo"><img src="' + escapeHTML(participant.afterUrl) + '" alt="Después"><span>DESPUÉS</span></div></div>' +
-      '<div class="feed-body"><strong>' + escapeHTML(task.title) + '</strong><p>' + (participant.status === "approved" ? "¡Una tarea más aprobada en equipo!" : participant.status === "needs_changes" ? "Requiere corrección" : "En revisión de otro adulto") + ' · ' + (participant.duration_seconds == null ? "" : formatElapsed(participant.duration_seconds)) + '</p>' +
+      '<div class="feed-body"><strong>' + escapeHTML(task.title) + '</strong><p>' + (participant.status === "approved" ? (autoDone?"Tarea compartida completada · sin revisión adicional":"¡Una tarea más aprobada en equipo!") : participant.status === "needs_changes" ? "Requiere corrección" : "En revisión de otro adulto") + ' · ' + (participant.duration_seconds == null ? "" : formatElapsed(participant.duration_seconds)) + '</p>' +
       '<div class="feed-actions"><button class="' + (liked ? "liked" : "") + '" data-like="' + task.id + '">' + (liked ? "♥" : "♡") + ' ' + likes + ' Me gusta</button><button data-focus-comment="' + task.id + '">▢ ' + comments.length + ' Comentarios</button></div>' +
       '<div class="comment-list">' + comments.slice(-4).map(comment => '<div class="comment"><strong>' + escapeHTML(profileById(comment.profile_id)?.full_name || "Integrante") + ':</strong> ' + escapeHTML(comment.body) + '</div>').join("") + '</div>' +
       '<form class="comment-form" data-comment="' + task.id + '"><input name="comment" placeholder="Escribe un comentario…" maxlength="500" required><button>Publicar</button></form></div></article>';
   }).join("");
-  return heading("MOMENTOS DEL HOGAR", "Muro familiar", "Las evidencias aparecen al terminar la tarea. Otro adulto debe aprobarlas.") +
+  return heading("MOMENTOS DEL HOGAR", "Muro familiar", "Las evidencias aparecen al terminar. Las tareas de ambos adultos se completan sin revisión adicional.") +
     (html ? '<div class="feed-grid">' + html + '</div>' : '<div class="card empty-state"><div class="emoji">📸</div><strong>El muro está esperando sus primeras fotos</strong><p>Cuando una tarea termine, aparecerán aquí las fotos del antes y después.</p></div>');
 }
 function renderCalendar() {
@@ -753,7 +763,8 @@ async function openEvidenceModal(participantId){
     if(result.error)throw result.error;
     if(epoch===cameraEpoch)closeTaskModal();
     await loadFamilyData();currentView=finish?"wall":"tasks";render();
-    toast(finish?"Foto publicada. Pendiente de revisión.":"Tarea iniciada. Cronómetro en marcha.");
+    const saved=state.participants.find(p=>p.id===participant.id);
+    toast(finish?(saved?.status==="approved"?"Tarea compartida completada. Fotos publicadas.":"Foto publicada. Pendiente de revisión."):"Tarea iniciada. Cronómetro en marcha.");
    }catch(e){toast(e.message||"No se pudo guardar la foto.");if(epoch===cameraEpoch){button.disabled=false;button.textContent="Reintentar captura";}}
   };
  }catch(e){if(epoch!==cameraEpoch)return;$("#cameraStatus").textContent="No se pudo abrir la cámara. Comprueba los permisos y vuelve a intentarlo.";$("#takeTaskPhoto").textContent="Cámara no disponible";}
