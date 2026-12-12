@@ -101,6 +101,7 @@ function getTaskItems() {
   return state.occurrences.map(occurrence => {
     const task = state.tasks.find(item => item.id === occurrence.task_id);
     if (!task) return null;
+    if(task.is_active===false&&occurrence.status!=="approved")return null;
     const participants = state.participants.filter(item => item.occurrence_id === occurrence.id);
     return Object.assign({}, task, {
       occurrenceId: occurrence.id,
@@ -159,7 +160,7 @@ function weeklyTotals() {
   end.setDate(end.getDate() + 7);
   state.occurrences.filter(occ => {
     const due = new Date(occ.due_at || 0);
-    return due >= start && due < end && !["cancelled","skipped"].includes(occ.status);
+    return due >= start && due < end && !["cancelled","skipped"].includes(occ.status) && (occ.status==="approved"||state.tasks.some(t=>t.id===occ.task_id&&t.is_active!==false));
   }).forEach(occ => {
     state.participants.filter(participant => participant.occurrence_id === occ.id && participant.status !== "declined").forEach(participant => {
       totals[participant.profile_id] = (totals[participant.profile_id] || 0) + Number(participant.effort_share || 0);
@@ -178,7 +179,8 @@ function sharedAdultOccurrence(occurrenceId){
  return !!o&&isTwoAdultCollaboration(state.tasks.find(x=>x.id===o.task_id),state.participants.filter(x=>x.occurrence_id===occurrenceId));
 }
 function canReview(participant) {
-  return !!activeProfile && activeProfile.role === "adult" && participant.status === "submitted" && participant.profile_id !== activeProfile.id && !sharedAdultOccurrence(participant.occurrence_id);
+  const o=state.occurrences.find(x=>x.id===participant.occurrence_id);
+  return !!activeProfile && activeProfile.role === "adult" && participant.status === "submitted" && participant.profile_id !== activeProfile.id && !!o && !["approved","cancelled","skipped"].includes(o.status) && !sharedAdultOccurrence(participant.occurrence_id);
 }
 function showLoading(message = "Conectando con el espacio familiar…") {
   $("#authRoot").hidden = false;
@@ -289,7 +291,7 @@ async function loadFamilyData() {
     : Promise.resolve({data:[],error:null});
   const queries = await Promise.all([
     supabase.from("profiles").select(SAFE_PROFILE_FIELDS).eq("household_id",householdId).eq("is_active",true).eq("approval_status","approved").order("created_at"),
-    supabase.from("tasks").select("*").eq("household_id",householdId).eq("is_active",true).order("created_at",{ascending:false}),
+    supabase.from("tasks").select("*").eq("household_id",householdId).order("created_at",{ascending:false}),
     supabase.from("task_occurrences").select("*").eq("household_id",householdId).order("due_at"),
     supabase.from("task_participants").select("*").eq("household_id",householdId),
     supabase.from("task_comments").select("*").eq("household_id",householdId).order("created_at"),
@@ -319,6 +321,7 @@ function setupRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "task_reactions", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: "household_id=eq." + householdId }, scheduleRefresh)
     .on("postgres_changes",{event:"*",schema:"public",table:"favor_requests",filter:"household_id=eq."+householdId},scheduleRefresh)
+    .on("postgres_changes",{event:"UPDATE",schema:"public",table:"notifications",filter:"profile_id=eq."+activeProfile.id},scheduleRefresh)
     .on("postgres_changes",{event:"INSERT",schema:"public",table:"notifications",filter:"profile_id=eq."+activeProfile.id},payload=>{toast(payload.new.title+": "+payload.new.body);if(!pushActive)showNotification(payload.new.title,payload.new.body);scheduleRefresh();})
     .subscribe();
 }
@@ -420,6 +423,7 @@ function taskCard(item) {
   const area = AREAS[item.area] || AREAS.general;
   const key = statusKey(item);
   const joint=isTwoAdultCollaboration(item,item.participants);
+  const removable=isAdmin()&&["pending","overdue"].includes(key)&&item.participants.every(p=>p.status==="assigned"&&!p.before_path&&!["pending","accepted"].includes(activeFavorFor(p.id)?.status));
   const autoDone=item.participants.some(p=>p.auto_completed_by);
   const people = item.participants.map(participant => {
     const profile = profileById(participant.profile_id);
@@ -466,7 +470,7 @@ function taskCard(item) {
   const recurrence = item.repeat_hours ? "Cada "+item.repeat_hours+(item.repeat_hours===1?" hora":" horas") : item.frequency_unit === "once" ? "Una vez" : "Recurrente";
   const priorityLabel=({1:"Alta",2:"Normal",3:"Baja"})[item.priority||2];
   const editLabel=item.reassignedBy?("Responsable modificado por "+(profileById(item.reassignedBy)?.full_name||"Administrador")+" · "+fmtDate(item.reassignedAt)+" "+fmtTime(item.reassignedAt)):item.modified_by&&key!=="completed"?("Tarea modificada por "+(profileById(item.modified_by)?.full_name||"Administrador")+" · "+fmtDate(item.modified_at)+" "+fmtTime(item.modified_at)):"";
-  return '<article class="task-card'+(isTaskLate(item)?" task-overdue":"")+'" data-task-id="'+item.id+'" data-due-at="'+escapeHTML(item.dueAt||"")+'" data-occ-status="'+escapeHTML(item.status)+'"><div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
+  return '<article class="task-card'+(isTaskLate(item)?" task-overdue":"")+'" data-task-id="'+item.id+'" data-occurrence-id="'+item.occurrenceId+'" data-due-at="'+escapeHTML(item.dueAt||"")+'" data-occ-status="'+escapeHTML(item.status)+'">'+(removable?'<button type="button" class="task-remove-x" aria-label="Retirar esta ejecución" title="Retirar esta ejecución" data-skip-occurrence="'+item.occurrenceId+'">×</button>':"")+'<div class="task-symbol">' + area.icon + '</div><div class="task-card-main">' +
     '<div class="task-card-title"><strong>' + taskTitle(item) + '</strong><span class="pill ' + key + '">' + (key==="completed"&&autoDone?"Completada":statusLabel(key)) + '</span>' + (isTaskLate(item)&&key!=="overdue"?'<span class="pill overdue">Vencida</span>':"") + '<span class="task-priority priority-'+Number(item.priority||2)+'">Prioridad '+priorityLabel+'</span></div>' +
     '<div class="task-details">' + area.label + " · " + fmtDate(item.dueAt, { day: "numeric", month: "short" }) + ' · ' + taskTimeLabel(item) +
     '<br>' + (item.visibility === "shared" ? "Visible para todos" : "Personal") + ' · ' + (item.child_safe ? "Apta para Victoria" : "Solo adultos") + ' · ' + recurrence +
@@ -478,14 +482,14 @@ function taskCard(item) {
 function favorInbox(){
  const all=(state.favors||[]).filter(f=>f.requester_profile_id===activeProfile.id||f.recipient_profile_id===activeProfile.id);
  const incoming=all.filter(f=>f.recipient_profile_id===activeProfile.id&&f.status==="pending");
- const outgoing=all.filter(f=>f.requester_profile_id===activeProfile.id).slice(0,8);
+ const outgoing=all.filter(f=>f.requester_profile_id===activeProfile.id&&["pending","accepted"].includes(f.status)).slice(0,8);
  const debt=openFavorDebt();
- const notifications=(state.notifications||[]).filter(n=>["favor","comment"].includes(n.kind)).slice(0,12);
- if(!all.length&&!notifications.length)return "";
+ const notifications=(state.notifications||[]).filter(n=>!n.read_at).slice(0,12);
+ if(!incoming.length&&!outgoing.length&&!debt&&!notifications.length)return "";
  return '<section class="card favor-inbox"><h2>🤝 Favores familiares</h2>'+
  incoming.map(f=>'<div class="favor-row"><div><strong>'+escapeHTML(profileById(f.requester_profile_id)?.full_name||"Integrante")+'</strong><p>'+escapeHTML(f.task_title||"Tarea")+'</p></div><div><button type="button" class="task-mini-btn done" data-favor-accept="'+f.id+'">Aceptar</button> <button type="button" class="task-mini-btn" data-favor-reject="'+f.id+'">Rechazar</button></div></div>').join("")+
  outgoing.map(f=>'<p>'+escapeHTML(f.task_title||"Tarea")+' · '+escapeHTML(profileById(f.recipient_profile_id)?.full_name||"Integrante")+' · '+({pending:"Pendiente",accepted:"Aceptado",rejected:"Rechazado",completed:"Realizado",cancelled:"Cancelado"}[f.status]||f.status)+(f.response_reason?" — "+escapeHTML(f.response_reason):"")+(f.status==="pending"?'<button type="button" class="task-mini-btn" data-favor-cancel="'+f.id+'">Cancelar</button>':"")+'</p>').join("")+
- (debt?'<p><strong>Pedir favor bloqueado.</strong> '+(debt.status==="pending"?"Puedes cancelar la solicitud antes de que la acepten.":'Debes devolver el favor a '+escapeHTML(profileById(debt.recipient_profile_id)?.full_name||"Integrante")+' desde Todas las tareas. Se desbloquea al aprobarse la devolución.')+'</p>':"")+(notifications.length?'<hr class="soft"><h3>Notificaciones recientes</h3>'+notifications.map(n=>'<p><strong>'+escapeHTML(n.title)+'</strong> · '+escapeHTML(n.body)+(n.kind==="comment"&&n.payload?.task_id?'<button type="button" class="task-mini-btn" data-comment-task="'+escapeHTML(n.payload.task_id)+'">Ver tarea</button>':"")+'</p>').join(""):"")+'</section>';
+ (debt?'<p><strong>Pedir favor bloqueado.</strong> '+(debt.status==="pending"?"Puedes cancelar la solicitud antes de que la acepten.":'Debes devolver el favor a '+escapeHTML(profileById(debt.recipient_profile_id)?.full_name||"Integrante")+' desde Todas las tareas. Se desbloquea al aprobarse la devolución.')+'</p>':"")+(notifications.length?'<hr class="soft"><div class="notification-heading"><h3>Notificaciones recientes</h3><button type="button" class="task-mini-btn" data-dismiss-all-notifications>Cerrar todas</button></div>'+notifications.map(n=>'<div class="notification-row"><div><strong>'+escapeHTML(n.title)+'</strong> · '+escapeHTML(n.body)+(n.payload?.task_id?'<button type="button" class="task-mini-btn" data-comment-task="'+escapeHTML(n.payload.task_id)+'" data-notice-id="'+n.id+'" data-notice-occurrence="'+escapeHTML(n.payload.occurrence_id||"")+'">Ver tarea</button>':"")+'</div><button type="button" class="notification-x" data-dismiss-notification="'+n.id+'" aria-label="Cerrar notificación" title="Cerrar notificación">×</button></div>').join(""):"")+'</section>';
 }
 function openFavorModal(id){
  if(openFavorDebt()){toast("Devuelve el favor anterior antes de pedir otro.");return;}
@@ -512,6 +516,7 @@ function renderTasks() {
   const filtered = items.filter(item => {
     const key = statusKey(item);
     if(taskFilter==="completed")return key==="completed";
+    if(taskFilter==="review")return item.participants.some(canReview);
     if(["completed","cancelled"].includes(key))return false;
     if(taskFilter==="mine")return !!item.myParticipant&&item.myParticipant.status!=="approved";
     if(taskFilter==="pending")return key!=="submitted";
@@ -519,7 +524,7 @@ function renderTasks() {
   }).sort(taskFilter==="completed"?(a,b)=>new Date(b.dueAt||0)-new Date(a.dueAt||0):compareTaskPriority);
   return heading("ORGANIZACIÓN", "Mis tareas", "Ordenadas por fecha y hora. Las vencidas se destacan en rojo. Las aprobadas se conservan en su pestaña.", isAdmin() ? '<button class="primary-btn" data-action="new-task">＋ Crear tarea</button>' : "") +
     favorInbox() + '<div class="filter-row">' +
-    [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ["completed", "Historial · Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
+    [["all", "Todas las tareas"], ["mine", "Asignadas a mí"], ["pending", "Pendientes"], ...(activeProfile.role==="adult"?[["review","Por revisar ("+items.filter(x=>x.participants.some(canReview)).length+")"]]:[]), ["completed", "Historial · Aprobadas"]].map(option => '<button class="filter-chip ' + (taskFilter === option[0] ? "active" : "") + '" data-filter="' + option[0] + '">' + option[1] + '</button>').join("") +
     '</div><div class="task-list">' + (filtered.length ? filtered.map(taskCard).join("") : '<div class="empty-state"><div class="emoji">🧹</div><strong>No hay tareas en esta vista</strong><p>Cuando haya nuevas actividades, aparecerán aquí.</p></div>') + '</div>';
 }
 function renderWall() {
@@ -529,7 +534,7 @@ function renderWall() {
     const occurrence = state.occurrences.find(item => item.id === participant.occurrence_id);
     const task = occurrence && state.tasks.find(item => item.id === occurrence.task_id);
     const profile = profileById(participant.profile_id);
-    if (!task || !profile) return "";
+    if (!task || !profile || ["cancelled","skipped"].includes(occurrence.status)) return "";
     const autoDone=state.participants.some(p=>p.occurrence_id===participant.occurrence_id&&p.auto_completed_by);
     const comments = state.comments.filter(comment => comment.task_id === task.id);
     const liked = state.reactions.some(reaction => reaction.task_id === task.id && reaction.profile_id === activeProfile.id);
@@ -537,7 +542,7 @@ function renderWall() {
     return '<article class="card feed-card"><div class="feed-header">' + memberAvatar(profile.id) + '<div><strong>' + escapeHTML(profile.full_name) + '</strong><small>' + fmtDate(participant.reviewed_at || participant.submitted_at, { day: "numeric", month: "long" }) + '</small></div></div>' +
       '<div class="feed-photos"><div class="feed-photo"><img src="' + escapeHTML(participant.beforeUrl) + '" alt="Antes"><span>ANTES</span></div><div class="feed-photo"><img src="' + escapeHTML(participant.afterUrl) + '" alt="Después"><span>DESPUÉS</span></div></div>' +
       '<div class="feed-body"><strong>' + escapeHTML(task.title) + '</strong><p>' + (participant.status === "approved" ? (autoDone?"Tarea compartida completada · sin revisión adicional":"¡Una tarea más aprobada en equipo!") : participant.status === "needs_changes" ? "Requiere corrección" : "En revisión de otro adulto") + ' · ' + (participant.duration_seconds == null ? "" : formatElapsed(participant.duration_seconds)) + '</p>' +
-      '<div class="feed-actions"><button class="' + (liked ? "liked" : "") + '" data-like="' + task.id + '">' + (liked ? "♥" : "♡") + ' ' + likes + ' Me gusta</button><button data-focus-comment="' + task.id + '">▢ ' + comments.length + ' Comentarios</button></div>' +
+      (canReview(participant)?'<button type="button" class="task-mini-btn done" data-review="'+participant.id+'">Revisar y aprobar</button>':"") + '<div class="feed-actions"><button class="' + (liked ? "liked" : "") + '" data-like="' + task.id + '">' + (liked ? "♥" : "♡") + ' ' + likes + ' Me gusta</button><button data-focus-comment="' + task.id + '">▢ ' + comments.length + ' Comentarios</button></div>' +
       '<div class="comment-list">' + comments.slice(-4).map(comment => '<div class="comment"><strong>' + escapeHTML(profileById(comment.profile_id)?.full_name || "Integrante") + ':</strong> ' + escapeHTML(comment.body) + '</div>').join("") + '</div>' +
       '<form class="comment-form" data-comment="' + task.id + '"><input name="comment" placeholder="Escribe un comentario…" maxlength="500" required><button>Publicar</button></form></div></article>';
   }).join("");
@@ -709,6 +714,25 @@ async function saveTask(form){
  }catch(e){toast(e.message||"No se pudo guardar la tarea.");button.disabled=false;button.textContent=label;}
 }
 
+async function skipOccurrence(id){
+ if(!isAdmin())return;
+ const item=getTaskItems().find(x=>x.occurrenceId===id);
+ if(!item||!window.confirm('¿Retirar "'+item.title+'" del '+fmtDate(item.dueAt)+'? Solo se quitará esta ejecución; las próximas repeticiones y el historial se conservan.'))return;
+ const result=await supabase.rpc("skip_family_occurrence",{p_occurrence:id});
+ if(result.error){toast(result.error.message);return;}
+ await loadFamilyData();render();toast("Ejecución retirada. Se conserva el historial.");
+}
+async function dismissNotice(id){
+ const result=await supabase.rpc("dismiss_family_notification",{p_id:id});
+ if(result.error){toast(result.error.message);return false;}
+ state.notifications=(state.notifications||[]).map(n=>n.id===id?{...n,read_at:n.read_at||new Date().toISOString()}:n);
+ return true;
+}
+async function dismissAllNotices(){
+ const result=await supabase.rpc("read_family_notifications");
+ if(result.error){toast(result.error.message);return;}
+ await loadFamilyData();render();
+}
 async function archiveTask(taskId) {
   if (!isAdmin()) return;
   const task = state.tasks.find(item => item.id === taskId);
@@ -1021,7 +1045,10 @@ function bindEvents() {
     if(rejectProfile){if(window.confirm("¿Rechazar esta solicitud de ingreso?"))await setProfileApproval(rejectProfile.dataset.rejectProfile,"reject_profile",false);return;}
     const cancel=event.target.closest("[data-favor-cancel]");if(cancel){cancel.disabled=true;try{await cancelFavor(cancel.dataset.favorCancel);}finally{cancel.disabled=false;}return;}
     const give=event.target.closest("[data-return-favor]");if(give){give.disabled=true;try{await returnFavor(give.dataset.returnFavor,give.dataset.returnParticipant);}finally{give.disabled=false;}return;}
-    const commentTask=event.target.closest("[data-comment-task]");if(commentTask){openNotificationTask(commentTask.dataset.commentTask);return;}
+    const skip=event.target.closest("[data-skip-occurrence]");if(skip){skip.disabled=true;try{await skipOccurrence(skip.dataset.skipOccurrence);}finally{skip.disabled=false;}return;}
+    const dismiss=event.target.closest("[data-dismiss-notification]");if(dismiss){dismiss.disabled=true;try{if(await dismissNotice(dismiss.dataset.dismissNotification))render();}finally{dismiss.disabled=false;}return;}
+    const dismissAll=event.target.closest("[data-dismiss-all-notifications]");if(dismissAll){dismissAll.disabled=true;try{await dismissAllNotices();}finally{dismissAll.disabled=false;}return;}
+    const commentTask=event.target.closest("[data-comment-task]");if(commentTask){if(commentTask.dataset.noticeId)await dismissNotice(commentTask.dataset.noticeId);openNotificationTask(commentTask.dataset.commentTask,commentTask.dataset.noticeOccurrence);return;}
     const favor=event.target.closest("[data-favor]");if(favor){openFavorModal(favor.dataset.favor);return;}
     const accept=event.target.closest("[data-favor-accept]");if(accept){await respondFavor(accept.dataset.favorAccept,true);return;}
     const reject=event.target.closest("[data-favor-reject]");if(reject){const reason=window.prompt("¿Por qué no puedes hacer el favor?");if(reason===null)return;if(!reason.trim()){toast("El motivo es obligatorio.");return;}await respondFavor(reject.dataset.favorReject,false,reason);return;}
@@ -1124,12 +1151,12 @@ function bindEvents() {
     }
   });
 }
-function openNotificationTask(taskId){
+function openNotificationTask(taskId,occurrenceId){
  if(!activeProfile)return;
  taskFilter="all";setView("tasks");
  if(typeof taskId==="string"&&/^[0-9a-f-]{36}$/i.test(taskId)){
-  let card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);
-  if(!card&&getTaskItems().some(x=>x.id===taskId&&x.status==="approved")){taskFilter="completed";render();card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId);}
+  let card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId&&(!occurrenceId||x.dataset.occurrenceId===occurrenceId));
+  if(!card&&getTaskItems().some(x=>x.id===taskId&&x.status==="approved"&&(!occurrenceId||x.occurrenceId===occurrenceId))){taskFilter="completed";render();card=$$("[data-task-id]").find(x=>x.dataset.taskId===taskId&&(!occurrenceId||x.dataset.occurrenceId===occurrenceId));}
   if(card){card.scrollIntoView({block:"center",behavior:"smooth"});card.querySelector("input[name=comment]")?.focus({preventScroll:true});}
  }
 }
@@ -1143,7 +1170,7 @@ function consumePushLink(){
 
 function initializeControls() {
   navigator.serviceWorker?.addEventListener("message",event=>{if(event.data?.type==="family-notification"&&activeProfile){openNotificationTask(event.data.data?.task_id);scheduleRefresh();}});
-  $("#notificationBtn").addEventListener("click",async()=>{setView("tasks");if(!pushActive)enableNotifications();const result=await supabase.rpc("read_family_notifications");if(!result.error){state.notifications=(state.notifications||[]).map(n=>({...n,read_at:n.read_at||new Date().toISOString()}));updateHeader();}});
+  $("#notificationBtn").addEventListener("click",()=>{setView("tasks");});
   window.setInterval(tickTaskClocks,1000);
   window.setInterval(()=>{if(!activeProfile||currentView!=="tasks"||$("#modalRoot")?.childElementCount||document.activeElement?.matches("input,textarea,select"))return;const needs=$$(".task-card[data-due-at]").some(el=>{const late=isTaskLate({dueAt:el.dataset.dueAt,status:el.dataset.occStatus});return late!==el.classList.contains("task-overdue");});if(needs)render();},15000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&activeProfile){tickTaskClocks();scheduleRefresh();}});
