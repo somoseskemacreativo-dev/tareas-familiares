@@ -285,3 +285,19 @@ body[data-mood="night"] .schedule-simple .schedule-advanced summary{color:#c7b6f
 body[data-mood="night"] .schedule-simple .schedule-repeat-control>span{color:#d5cbea}
 @media(min-width:760px){.schedule-simple.field{grid-template-columns:repeat(2,minmax(0,1fr))}.schedule-simple .schedule-advanced{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.schedule-switch-track,.schedule-switch-track:after{transition:none}}
+
+/* V20: dismissible notices and per-execution removal */
+.task-card:has(.task-remove-x){position:relative}
+.task-card:has(.task-remove-x) .task-card-title{padding-right:44px}
+.task-remove-x,.notification-x{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;min-width:40px;min-height:40px;border:2px solid #28232d;border-radius:12px;background:#fff;color:#8b2034;font-size:24px;font-weight:700;line-height:1;cursor:pointer;box-shadow:2px 3px 0 #28232d}
+.task-remove-x{position:absolute;top:12px;right:12px;z-index:1}
+.notification-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.notification-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #a59aaf}
+.notification-row:last-child{border-bottom:0}
+.notification-row>div{min-width:0;overflow-wrap:anywhere;flex:1}
+.notification-row .task-mini-btn{margin:6px 0 0 6px}
+.notification-x{width:36px;height:36px;min-width:36px;min-height:36px;font-size:22px;flex:none}
+.task-remove-x:focus-visible,.notification-x:focus-visible{outline:3px solid #9372ee;outline-offset:3px}
+body[data-mood="night"] .task-remove-x,body[data-mood="night"] .notification-x{background:#302631;color:#ffd1d9;border-color:#e5879a;box-shadow:2px 3px 0 #141018}
+body[data-mood="night"] .notification-row{border-color:#776981}
+@media(max-width:600px){.task-remove-x{top:9px;right:9px;width:36px;height:36px;min-width:36px;min-height:36px}.task-card:has(.task-remove-x) .task-card-title{padding-right:37px}}
