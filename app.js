@@ -299,7 +299,7 @@ async function loadFamilyData() {
     supabase.from("user_settings").select("mood,notifications_enabled").eq("profile_id",activeProfile.id).maybeSingle(),
     pendingQuery,
     supabase.from("favor_requests").select("*").eq("household_id",householdId).order("created_at",{ascending:false}),
-    supabase.from("notifications").select("*").eq("profile_id",activeProfile.id).order("created_at",{ascending:false}).limit(30)
+    supabase.from("notifications").select("*").eq("profile_id",activeProfile.id).is("read_at",null).order("created_at",{ascending:false}).limit(30)
   ]);
   const error=queries.find(result=>result.error);if(error)throw error.error;
   state.profiles=queries[0].data||[];state.tasks=queries[1].data||[];state.occurrences=queries[2].data||[];
